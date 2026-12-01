@@ -1,3 +1,4 @@
+import Books.TypeSoundness.Checker.Audit.Erase
 import Books.TypeSoundness.Checker.Judgment.InitJudge
 import Books.TypeSoundness.Checker.Check.Deriv
 import Books.TypeSoundness.Checker.Static.CtxEq
@@ -6,21 +7,24 @@ import Books.TypeSoundness.Checker.Static.CtxEq
 no caller values or locals. The output field shape is inferred from proved writes. This
 artifact is consumed by the whole-program checker's definition and constructor rules. -/
 set_option autoImplicit false
-namespace Checker
+namespace Checker.Audit
+open Checker
 
 structure InitCertified (κ : Ctx) (Γ : Env) (I : Ty) (e : Expr) where
   ty : Ty
   ctx : Ctx
   out : Env
   fields : Ty
-  judged : InitJudge κ Γ I e ty ctx out fields
+  {rulesUsed : List String}
+  judged : InitJudge (used := rulesUsed) κ Γ I e ty ctx out fields
 
 structure InitCertifiedSeq (κ : Ctx) (Γ : Env) (I : Ty) (es : List Expr) where
   ty : Ty
   ctx : Ctx
   out : Env
   fields : Ty
-  judged : InitJudgeSeq κ Γ I es ty ctx out fields
+  {rulesUsed : List String}
+  judged : InitJudgeSeq (used := rulesUsed) κ Γ I es ty ctx out fields
 
 /-- Checked at required parameter annotations and the declared return type. The inferred
 fields, not initialize's return value, become the later constructed receiver's type. -/
@@ -33,7 +37,8 @@ structure CheckedInitializer (κ : Ctx) (decl : Defn) (input : Ty := .ivar0) whe
   paramsFO : ∀ p ∈ params, FirstOrder p.2 = true ∧ isAliasTy p.2 = false
   returnFO : FirstOrder ret = true
   fieldsFO : FirstOrder fields = true
-  judged : InitJudge κ params input decl.body ret κ out fields
+  {rulesUsed : List String}
+  judged : InitJudge (used := rulesUsed) κ params input decl.body ret κ out fields
 
 /-- Replay metadata from previously annotation-checked definitions. These are hints:
 route lookup and a fresh body derivation still justify every use. -/
@@ -49,7 +54,8 @@ structure InitCertifiedAll (κ : Ctx) (Γ : Env) (I : Ty) (es : List Expr) where
   ctx : Ctx
   out : Env
   fields : Ty
-  judged : InitJudgeAll κ Γ I es tys ctx out fields
+  {rulesUsed : List String}
+  judged : InitJudgeAll (used := rulesUsed) κ Γ I es tys ctx out fields
 
 mutual
 def checkInit (fuel : Nat) (κ : Ctx) (Γ : Env) (I : Ty) (e : Expr) (d : Deriv) (sources : List InitializerSource := []) :
@@ -125,15 +131,15 @@ def checkInitializerBody (fuel : Nat) (κ : Ctx) (decl : Defn) (d : Deriv)
           let c ← checkInit n κ ps input decl.body db sources
           let ⟨hctx⟩ ← ctxEq? c.ctx κ
           if hfields : FirstOrder c.fields = true then do
-            let finish (hj : InitJudge κ ps input decl.body ret κ c.out c.fields) :=
+            let finish {used : List String} (hj : InitJudge (used := used) κ ps input decl.body ret κ c.out c.fields) :=
               some (show CheckedInitializer κ decl input from
                 ⟨ps, ret, c.out, c.fields, paramEqAll_sound hp,
                  by simpa only [List.all_eq_true, Bool.and_eq_true, Bool.not_eq_true'] using hps,
                  hret, hfields, hj⟩)
             if hr : c.ty = ret then
-              finish (by simpa only [hctx, hr] using c.judged)
+              finish (used := c.rulesUsed) (by simpa only [hctx, hr] using c.judged)
             else if ha : ret = .any then
-              finish (by simpa only [hctx, ha] using InitJudge.ignoreResult c.judged)
+              finish (used := "InitJudge.ignoreResult" :: (c.rulesUsed ++ [])) (by simpa only [hctx, ha] using InitJudge.ignoreResult c.judged)
             else none
           else none
         else none
@@ -188,4 +194,4 @@ def refreshInitializerBody {κ : Ctx} {decl : Defn} (fuel : Nat) (κ' : Ctx)
     (sources : List InitializerSource := []) : Option (CheckedInitializer κ' decl) :=
   checkInitializerBody fuel κ' decl (.defDecl decl.name c.params c.ret bodyHint) sources
 
-end Checker
+end Checker.Audit

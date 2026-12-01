@@ -9,6 +9,7 @@ import Books.TypeSoundness.Rules.Closure.FlowSequence
 No prepared entry, capture or dispatch premise is supplied by these boot controls. -/
 set_option autoImplicit false
 namespace Checker.Soundness.Typed.BoundSourceControls
+open Checker.Audit
 open RubyCore Checker Checker.Soundness BoundBodyCheckControls
 
 def declaration (name : String) (e : Checker.Expr) : Defn := ⟨name, [.block (some "b")], e⟩

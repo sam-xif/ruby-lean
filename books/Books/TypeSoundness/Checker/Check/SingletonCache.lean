@@ -1,9 +1,11 @@
+import Books.TypeSoundness.Checker.Audit.Erase
 import Books.TypeSoundness.Checker.Check.ReceiverCache
 
 /-! Own singleton artifacts retain annotations and exact code/context, independently of
 instance methods. Inherited singleton bodies need a separate receiver/owner contract. -/
 set_option autoImplicit false
-namespace Checker
+namespace Checker.Audit
+open Checker
 
 structure CallableSingleton (κ : Ctx) (c : Cls) (name : String) where
   decl : Defn
@@ -32,4 +34,4 @@ def singletonCacheCompleteB (κ : Ctx) (cache : CheckedCache) : Bool :=
     | none => false
     | some c => c.cls.smethods.all fun d => (findSingleton κ c.cls d.name cache.singletons).isSome
 
-end Checker
+end Checker.Audit

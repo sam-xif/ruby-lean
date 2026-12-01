@@ -9,12 +9,12 @@ namespace Checker.Soundness.Typed
 open RubyCore Checker Checker.Soundness
 
 theorem checked_callback_body_context {κ : Ctx} {I : Ty} {decl : Defn}
-    (c : CheckedCallbackBody κ I decl) :
+    (c : Audit.CheckedCallbackBody κ I decl) :
     SemMethodBody κ I ⟨"Object", "Object", decl.name, false⟩ c.blockArgs c.blockRet c.params decl.body c.ret c.out :=
-  dmethod_context c.judged
+  dmethod_context (Audit.DMethod.toRaw c.judged)
 
 theorem checked_callback_call0 {κ : Ctx} {Γ : Env} {I : Ty} {decl : Defn}
-    (c : CheckedCallbackBody κ I decl) {cb : CheckedCallback κ Γ I}
+    (c : Audit.CheckedCallbackBody κ I decl) {cb : CheckedCallback κ Γ I}
     (hparams : c.params = []) (hargs : cb.params.map (·.2) = c.blockArgs) (hret : cb.ret = c.blockRet)
     {m : Machine} {cl : Closure} {o : ObjId} {md : MethodDef}
     (hm : StateOk κ Γ I m) (hk : m.kont = [])

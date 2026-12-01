@@ -2,6 +2,7 @@ import Books.TypeSoundness.Checker.Check.Check
 
 /-! End-to-end method controls. An accepted declaration alone is not a call control. -/
 namespace Checker
+open Checker.Audit
 
 private def incBody : Expr := .send (some (.var .lvar "x")) "+" [.int 1] none
 private def incProof : Deriv := .prim (.var .lvar "x") "+" [.intLit 1] .int .int

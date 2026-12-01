@@ -3,6 +3,7 @@ import Books.TypeSoundness.Checker.Controls.CallbackBodyCheckControls
 /-! Complete source acceptance and adversarial callback certificates. Signatures come
 from independently checked definitions; source code, live captures and later contexts matter. -/
 namespace Checker.CallbackCallControls
+open Checker.Audit
 open CallbackBodyCheckControls
 
 private def blockBody (name : String) : Expr := .send (some (.var .lvar name)) "*" [.int 10] none

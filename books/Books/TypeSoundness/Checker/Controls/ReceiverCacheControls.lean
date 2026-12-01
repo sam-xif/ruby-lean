@@ -5,6 +5,7 @@ import Books.TypeSoundness.Checker.Guards.SubclassHeader
 inherited body from the source annotation and reject field changes before any call. -/
 set_option autoImplicit false
 namespace Checker.ReceiverCacheControls
+open Checker.Audit
 open ClassCheckControls
 
 def parent : Certified [] (cls "LabelBox") :=

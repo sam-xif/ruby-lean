@@ -6,6 +6,7 @@ annotation-checked body at the actual explicit-call entry. This is the body-loca
 caller restoration and the constructor's ordinary-payload guarantee remain separate. -/
 set_option autoImplicit false
 namespace Checker.Soundness.Typed
+open Checker.Audit
 open RubyCore Checker Checker.Soundness
 
 theorem checked_instance_entry {κ : Ctx} {Γ : Env} {I Ib : Ty} {m : Machine}

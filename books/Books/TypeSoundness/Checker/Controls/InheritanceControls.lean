@@ -3,6 +3,7 @@ import Books.TypeSoundness.Checker.Controls.ClassCheckControls
 /-! Whole-program inheritance controls. Every source annotation is replayed for every
 effective receiver before acceptance, including methods which are never called. -/
 namespace Checker.InheritanceControls
+open Checker.Audit
 open ClassCheckControls
 
 def child (name parent : String) (body : Expr := .nil) : Expr :=

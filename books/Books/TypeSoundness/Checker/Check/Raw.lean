@@ -1,9 +1,11 @@
+import Books.TypeSoundness.Checker.Audit.Erase
 import Books.TypeSoundness.Checker.Check.CallbackCache
 import Books.TypeSoundness.Checker.Check.FlowCheck
 import Books.TypeSoundness.Checker.Check.OptShape
 
 set_option autoImplicit false
-namespace Checker
+namespace Checker.Audit
+open Checker
 
 /-! ## §3 The checker, which *builds* the derivation
 
@@ -295,7 +297,7 @@ def check (fuel : Nat) (Γ : Env) (e : Expr) (d : Deriv) (κ : Ctx := ctx0) (I :
                 | some ⟨hctx⟩ =>
                   if hi : I₁ = I₂ then
                     some ⟨joinT τ₁ τ₂, joinEnv Γ₁ Γ₂, κ₁, I₁,
-                      .sendUnion hx ha₁ ha₂ hl (by cases hctx; cases hi; exact hr), cl⟩
+                      .sendUnion (used_0 := DJudge.rules hl) (used_1 := DJudge.rules hr) hx ha₁ ha₂ hl (by simpa only [DJudge.rules, hctx, hi] using hr), cl⟩
                   else none
                 | none => none
               else none
@@ -335,7 +337,7 @@ def check (fuel : Nat) (Γ : Env) (e : Expr) (d : Deriv) (κ : Ctx := ctx0) (I :
                     | some ⟨hctx⟩ =>
                       if hi : I₁ = I₂ then
                         some ⟨joinT τ₁ τ₂, joinEnv Γ₁ Γ₂, κ₁, I₁,
-                          .ifCaseEq ht (hρ ▸ hx) hg hf hth (by cases hctx; cases hi; exact he), ct⟩
+                          .ifCaseEq (used_0 := DJudge.rules hth) (used_1 := DJudge.rules he) ht (hρ ▸ hx) hg hf hth (by simpa only [DJudge.rules, hctx, hi] using he), ct⟩
                       else none
                     | none => none
                   else none
@@ -355,7 +357,7 @@ def check (fuel : Nat) (Γ : Env) (e : Expr) (d : Deriv) (κ : Ctx := ctx0) (I :
                 | some ⟨hctx⟩ =>
                   if hi : I₁ = I₂ then
                     some ⟨joinT τ₁ τ₂, joinEnv Γ₁ Γ₂, κ₁, I₁,
-                      .ifCaseEqVar ht hg hf hth (by cases hctx; cases hi; exact he), ct⟩
+                      .ifCaseEqVar (used_0 := DJudge.rules hth) (used_1 := DJudge.rules he) ht hg hf hth (by simpa only [DJudge.rules, hctx, hi] using he), ct⟩
                   else none
                 | none => none
               else none
@@ -440,9 +442,9 @@ def check (fuel : Nat) (Γ : Env) (e : Expr) (d : Deriv) (κ : Ctx := ctx0) (I :
                     | some ⟨hctx⟩ =>
                       if hi : I₁ = I₂ then
                         some ⟨joinT τ₁ τ₂, joinEnv Γ₁ Γ₂, κ₁, I₁,
-                          .ifAndVar hx hf ha hne hcs hck hx0
+                          .ifAndVar (used_0 := DJudge.rules hc) (used_1 := DJudge.rules hth) (used_2 := DJudge.rules he) hx hf ha hne hcs hck hx0
                             (by rw [hκc, hIc] at hc; exact hc) hth
-                            (by cases hctx; cases hi; exact he), ct⟩
+                            (by simpa only [DJudge.rules, hctx, hi] using he), ct⟩
                       else none
                     | none => none
                   else none
@@ -468,7 +470,7 @@ def check (fuel : Nat) (Γ : Env) (e : Expr) (d : Deriv) (κ : Ctx := ctx0) (I :
             | some ⟨hctx⟩ =>
               if hi : I₁ = I₂ then
                 some ⟨joinT τ₁ τ₂, joinEnv Γ₁ Γ₂, κ₁, I₁,
-                  .if' hc ht (by cases hctx; cases hi; exact he), ct⟩
+                  .if' (used_0 := DJudge.rules hc) (used_1 := DJudge.rules ht) (used_2 := DJudge.rules he) hc ht (by simpa only [DJudge.rules, hctx, hi] using he), ct⟩
               else none
             | none => none
           else none
@@ -487,7 +489,7 @@ def check (fuel : Nat) (Γ : Env) (e : Expr) (d : Deriv) (κ : Ctx := ctx0) (I :
                 | some ⟨hctx⟩ =>
                   if hi : I₁ = I₂ then
                     some ⟨joinT τ₁ τ₂, joinEnv Γ₁ Γ₂, κ₁, I₁,
-                      .ifTruthy hx hf ha ht (by cases hctx; cases hi; exact he), ct⟩
+                      .ifTruthy (used_0 := DJudge.rules ht) (used_1 := DJudge.rules he) hx hf ha ht (by simpa only [DJudge.rules, hctx, hi] using he), ct⟩
                   else none
                 | none => none
               else none
@@ -508,7 +510,7 @@ def check (fuel : Nat) (Γ : Env) (e : Expr) (d : Deriv) (κ : Ctx := ctx0) (I :
               | some ⟨hctx⟩ =>
                 if hi : I₁ = I₂ then
                   some ⟨joinT τ₁ τ₂, joinEnv Γ₁ Γ₂, κ₁, I₁,
-                    .ifNilQuery hx hg ht (by cases hctx; cases hi; exact he), ct⟩
+                    .ifNilQuery (used_0 := DJudge.rules ht) (used_1 := DJudge.rules he) hx hg ht (by simpa only [DJudge.rules, hctx, hi] using he), ct⟩
                 else none
               | none => none
             else none
@@ -528,7 +530,7 @@ def check (fuel : Nat) (Γ : Env) (e : Expr) (d : Deriv) (κ : Ctx := ctx0) (I :
                 | some ⟨hctx⟩ =>
                   if hi : It = I then
                     some ⟨joinT τ .nilT, joinEnv Γt (envSet Γ x .nilT), κ, I,
-                      .ifTruthyNoElse hx hf ha (by cases hctx; cases hi; exact ht), cache⟩
+                      .ifTruthyNoElse (used_0 := DJudge.rules ht) hx hf ha (by simpa only [DJudge.rules, hctx, hi] using ht), cache⟩
                   else none
                 | none => none
               else none
@@ -559,7 +561,7 @@ def check (fuel : Nat) (Γ : Env) (e : Expr) (d : Deriv) (κ : Ctx := ctx0) (I :
               | some ⟨hctx⟩ =>
                 if hi : I₁ = I₂ then
                   some ⟨joinT τ₁ τ₂, joinEnv Γ₁ Γ₂, κ₁, I₁,
-                    .ifIsA hx hg ht (by cases hctx; cases hi; exact he), ct⟩
+                    .ifIsA (used_0 := DJudge.rules ht) (used_1 := DJudge.rules he) hx hg ht (by simpa only [DJudge.rules, hctx, hi] using he), ct⟩
                 else none
               | none => none
             else none
@@ -580,8 +582,8 @@ def check (fuel : Nat) (Γ : Env) (e : Expr) (d : Deriv) (κ : Ctx := ctx0) (I :
                 if hi₁ : I₁ = ivarSet I x (isATy κ.classes κ.wholeCls cn ρ) then
                   if hi₂ : I₂ = ivarSet I x (notATy κ.classes κ.wholeCls cn ρ) then
                     some ⟨joinT τ₁ τ₂, joinEnv Γ₁ Γ₂, κ₁, I,
-                      .ifIsAIvar hx hg (by rw [hi₁] at ht; exact ht)
-                        (by rw [hi₂] at he; cases hctx; exact he), ct⟩
+                      .ifIsAIvar (used_0 := DJudge.rules ht) (used_1 := DJudge.rules he) hx hg (by simpa only [DJudge.rules, hi₁] using ht)
+                        (by simpa only [DJudge.rules, hctx, hi₂] using he), ct⟩
                   else none
                 else none
               | none => none
@@ -621,7 +623,7 @@ def check (fuel : Nat) (Γ : Env) (e : Expr) (d : Deriv) (κ : Ctx := ctx0) (I :
                   match ctxEq? κb κ with
                   | some ⟨hκb⟩ =>
                     if hIb : Ib = I then
-                      some ⟨.nilT, Γ, κ, I, .while' (by subst hΓc hκc hIc; exact hc)
+                      some ⟨.nilT, Γ, κ, I, .while' (used_0 := DJudge.rules hc) (used_1 := DJudge.rules hb) (by subst hΓc hκc hIc; exact hc)
                         (by subst hΓb hκb hIb; exact hb), cb⟩
                     else none
                   | none => none
@@ -641,7 +643,7 @@ def check (fuel : Nat) (Γ : Env) (e : Expr) (d : Deriv) (κ : Ctx := ctx0) (I :
             | some ⟨hctx⟩ =>
               if hi : It = Ic then
                 some ⟨joinT τ .nilT, joinEnv Γt Γc, κc, Ic,
-                  .ifNoElse hc (by cases hctx; cases hi; exact ht), cc⟩
+                  .ifNoElse (used_0 := DJudge.rules hc) (used_1 := DJudge.rules ht) hc (by simpa only [DJudge.rules, hctx, hi] using ht), cc⟩
               else none
             | none => none
           else none
@@ -842,7 +844,7 @@ def check (fuel : Nat) (Γ : Env) (e : Expr) (d : Deriv) (κ : Ctx := ctx0) (I :
               | some ⟨hκb⟩ => do
                 let fresh ← refreshBodies n (topDeclCtx κ decl) I cache
                 some ⟨.sym, Γ, topDeclCtx κ decl, I,
-                  .defDeclOpt (d := decl) (σ := o.2) (Γb := Γb) hshape
+                  .defDeclOpt (d := decl) (σ := o.2) (Γb := Γb) (used_0 := DJudge.rules hd) (used_1 := DJudge.rules hbj) hshape
                     (by simpa only [List.all_eq_true, Bool.and_eq_true, Bool.not_eq_true'] using ht)
                     hr (by rw [hΓd, hId, hσd, hκd] at hd; exact hd) (by rw [hIb, hτb, hκb] at hbj; exact hbj)
                     hm hc hs hb hco ha hi (List.all_eq_true.mp hg)
@@ -903,7 +905,7 @@ def check (fuel : Nat) (Γ : Env) (e : Expr) (d : Deriv) (κ : Ctx := ctx0) (I :
               | some ⟨hκb⟩ => do
                 let fresh ← refreshBodies n (topDeclCtx κ decl) I cache
                 some ⟨.sym, Γ, topDeclCtx κ decl, I,
-                  .defDeclKwOpt (d := decl) (σ := o.2) (Γb := Γb) hshape
+                  .defDeclKwOpt (d := decl) (σ := o.2) (Γb := Γb) (used_0 := DJudge.rules hd) (used_1 := DJudge.rules hbj) hshape
                     (by simpa only [List.all_eq_true, Bool.and_eq_true, Bool.not_eq_true'] using ht)
                     hr (by rw [hΓd, hId, hσd, hκd] at hd; exact hd) (by rw [hIb, hτb, hκb] at hbj; exact hbj)
                     hm hc hs hb hco ha hi (List.all_eq_true.mp hg)
@@ -1109,7 +1111,7 @@ def check (fuel : Nat) (Γ : Env) (e : Expr) (d : Deriv) (κ : Ctx := ctx0) (I :
               match ctxEq? κb' κb with
               | some ⟨hκb⟩ =>
                 some ⟨ret, a.out, a.ctx, a.spine, by
-                  simpa only [hname] using (DJudge.callSigOpt (σ := o.2) (Γb := Γb) hshape
+                  simpa only [hname] using (DJudge.callSigOpt (σ := o.2) (Γb := Γb) (used_0 := DJudge.rules hd) (used_1 := DJudge.rules hbj) hshape
                     (by simpa only [List.all_eq_true, Bool.and_eq_true, Bool.not_eq_true'] using ht)
                     hr (by rw [hΓd, hId, hσd, hκd] at hd; exact hd) (by rw [hIb, hτb, hκb] at hbj; exact hbj)
                     hafter hkill hcap hctx a.judged htys hdm hstart hm hs hb hco ha hi
@@ -1179,7 +1181,7 @@ def check (fuel : Nat) (Γ : Env) (e : Expr) (d : Deriv) (κ : Ctx := ctx0) (I :
               match ctxEq? κb' κb with
               | some ⟨hκb⟩ =>
                 some ⟨ret, a.out, a.ctx, a.spine, by
-                  simpa only [hname] using (DJudge.callSigKwOpt (σ := o.2) (Γb := Γb) hshape hnd hka
+                  simpa only [hname] using (DJudge.callSigKwOpt (σ := o.2) (Γb := Γb) (used_0 := DJudge.rules hd) (used_1 := DJudge.rules hbj) hshape hnd hka
                     (by simpa only [List.all_eq_true, Bool.and_eq_true, Bool.not_eq_true'] using ht)
                     hr (by rw [hΓd, hId, hσd, hκd] at hd; exact hd) (by rw [hIb, hτb, hκb] at hbj; exact hbj)
                     hafter hkill hcap hctx a.judged htys hdm hstart hm hs hb hco ha hi
@@ -1636,4 +1638,4 @@ def refreshBodies (fuel : Nat) (κ : Ctx) (I : Ty) (cache : CheckedCache) : Opti
     if receiverCacheCompleteB κ complete && singletonCacheCompleteB κ complete then some complete else none
 end
 
-end Checker
+end Checker.Audit

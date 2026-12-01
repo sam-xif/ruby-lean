@@ -4,6 +4,7 @@ import Books.TypeSoundness.Checker.Check.Check
 /-! Definition-side checks run without any caller. Forged signatures and source hints
 cannot turn a bad body into a derivation; ordinary fallback cannot swallow a yield. -/
 namespace Checker.CallbackBodyCheckControls
+open Checker.Audit
 
 def twice : Expr := .send (some (.yield' [.int 1])) "+" [.yield' [.int 2]] none
 def twiceHint : Deriv := .prim (.yieldArgs [.intLit 1]) "+" [.yieldArgs [.intLit 2]] .int .int

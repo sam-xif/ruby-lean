@@ -2,6 +2,7 @@ import Books.TypeSoundness.Checker.Check.Check
 
 /-! Recursive bodies are checked over the annotated domain, not the final call's values. -/
 namespace Checker.RecursiveControl
+open Checker.Audit
 
 def params : Env := [("n", .int)]
 def n : Expr := .var .lvar "n"

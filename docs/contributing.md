@@ -98,11 +98,10 @@ the owner's review.
 
 ## Generated files
 
-`ruby-lean/RubyCore/Generated/` and `books/Books/TypeSoundness/Checker/Audit/` are written by
-scripts and committed. `make gen` regenerates them and `make gen-check` fails if
-one is stale. After editing `ruby-lean/prelude/prelude.rb`, a file under
-`ruby-lean/prelude/features/`, or a checker source under
-`books/Books/TypeSoundness/Checker/Check/`, run `make gen`.
+`ruby-lean/RubyCore/Generated/` is written by scripts and committed. `make gen`
+regenerates it and `make gen-check` fails if a file is stale. After editing
+`ruby-lean/prelude/prelude.rb` or a file under `ruby-lean/prelude/features/`, run
+`make gen`.
 
 One file in `Generated/` is different. `BootedHeap.lean`, the heap the prelude
 boot produces written out as terms, is a build artifact: it is not in the

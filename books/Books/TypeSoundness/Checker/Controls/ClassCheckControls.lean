@@ -3,6 +3,7 @@ import Books.TypeSoundness.Checker.Check.Check
 /-! Whole-class positives and adversarial annotation/cache controls. Names, parameter types
 and field types vary; acceptance includes the body, not merely its signature or definition. -/
 namespace Checker.ClassCheckControls
+open Checker.Audit
 
 def fields (ty : Ty) : Ty := .ivarCons "@value" ty .ivar0
 def initBody : Expr := .vasgn .ivar "@value" (.var .lvar "value")

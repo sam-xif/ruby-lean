@@ -176,7 +176,7 @@ private def retypedHint : Deriv :=
 #guard !validateD (.array [.int 1]) (.arrayLit [.intLit 1] .bool)
 #guard !validateD (.array [.var .lvar "x", .vasgn .lvar "x" (.int 1)])
   (.arrayLit [.var .lvar "x", .vasgn .lvar "x" (.intLit 1)] .int)
-#guard (check 100 [("f", .arrow0 .int)] (.array [.var .lvar "f"])
+#guard (Audit.check 100 [("f", .arrow0 .int)] (.array [.var .lvar "f"])
   (.arrayLit [.var .lvar "f"] (.arrow0 .int))).isNone
 #guard validateD (.hash []) (.hashLit [] [] .never .never) ==
   ["hashLit", "DJudgePairs.nil"].all clinkEnabled

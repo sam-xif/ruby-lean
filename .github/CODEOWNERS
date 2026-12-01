@@ -15,7 +15,6 @@
 /books/Books/TypeSoundness/scripts/check-*.sh   @sam-xif
 /books/Books/TypeSoundness/scripts/run-comparator.sh @sam-xif
 /books/Books/TypeSoundness/scripts/check_pipeline.py @sam-xif
-/books/Books/TypeSoundness/scripts/generate_audited_checker.py @sam-xif
 /books/Books/TypeSoundness/Probes/              @sam-xif
 /books/Books/Metatheory/scripts/                @sam-xif
 /books/Books/Metatheory/Probes/                 @sam-xif

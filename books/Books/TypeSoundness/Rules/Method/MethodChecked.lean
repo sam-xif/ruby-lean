@@ -11,11 +11,11 @@ namespace Checker.Soundness.Typed
 open RubyCore Checker Checker.Soundness
 
 theorem checked_body_context {κ : Ctx} {I : Ty} {decl : Defn}
-    (c : CheckedBody κ I decl) :
-    SemSafeCtxA κ c.params I decl.body c.ret κ c.out I := djudge_context c.judged
+    (c : Audit.CheckedBody κ I decl) :
+    SemSafeCtxA κ c.params I decl.body c.ret κ c.out I := djudge_context (Audit.DJudge.toRaw c.judged)
 
 theorem checked_body_rubyParams {κ : Ctx} {I : Ty} {decl : Defn}
-    (c : CheckedBody κ I decl) :
+    (c : Audit.CheckedBody κ I decl) :
     toRubyParams decl.params = (c.params.map (·.1)).map RubyCore.Param.req := by
   rw [c.paramShape]
   exact toRubyParams_required c.params
@@ -24,7 +24,7 @@ theorem checked_body_rubyParams {κ : Ctx} {I : Ty} {decl : Defn}
 and caller state, not the body certificate or its derivation. -/
 theorem checked_method_runSpec {κ : Ctx} {Γ : Env} {I : Ty} {m : Machine}
     {md : MethodDef} {decl : Defn} {args : List Value} {fr : Option Checker.Frame}
-    (c : CheckedBody (κ.withFrame fr) I decl)
+    (c : Audit.CheckedBody (κ.withFrame fr) I decl)
     (hm : StateOk κ Γ I m) (ht : ReframeFO κ I) (ha : κ.asms = [])
     (hkont : m.kont = []) (hp : md.params = toRubyParams decl.params)
     (hcap : md.capturedFrame = none) (hdecl : md.declared = []) (hbody : md.body = toRuby decl.body)
@@ -45,7 +45,7 @@ theorem checked_method_runSpec {κ : Ctx} {Γ : Env} {I : Ty} {m : Machine}
 /-- Checked specialization lives above the bridge; generic return lemmas remain below it. -/
 theorem checked_body_pop_fields {κ κb : Ctx} {Γ : Env} {I Ib : Ty} {m n : Machine}
     {f : RubyCore.Frame} {decl : Defn} {fuel rest : Nat} {v : Value}
-    (body : CheckedBody κb Ib decl) (hm : StateOk κ Γ I m)
+    (body : Audit.CheckedBody κb Ib decl) (hm : StateOk κ Γ I m)
     (ht : FirstOrder I = true) (hl : SelfLive m) (hc : f.captured = none)
     (he : StateOk κb body.params Ib (pushMethodFrame m f))
     (hr : runA fuel (evalFrom (pushMethodFrame m f) decl.body) = .ans (.val v) n rest) :

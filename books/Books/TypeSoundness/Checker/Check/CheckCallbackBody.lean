@@ -1,10 +1,12 @@
+import Books.TypeSoundness.Checker.Audit.Erase
 import Books.TypeSoundness.Checker.Check.MethodCertificate
 
 /-! Source/certificate checking for DMethod, independent of the eventual callback.
 Each successful branch returns its derivation; definitions cache it and source calls
 check their actual callback against its signature. -/
 set_option autoImplicit false
-namespace Checker
+namespace Checker.Audit
+open Checker
 
 mutual
 def checkCallbackExpr (fuel : Nat) (κ : Ctx) (I : Ty) (fr : Frame) (ps : List Ty) (ret : Ty)
@@ -32,7 +34,7 @@ def checkCallbackExpr (fuel : Nat) (κ : Ctx) (I : Ty) (fr : Frame) (ps : List T
       if hk : capStaleCtx x c.ty (callbackMethodCtx κ fr default) = false then do
       if hi : killClosOverSpine I x c.ty = I then
         let guard := fun code => (callback_capStale κ fr x c.ty code).trans hk
-        let ordinary := c.ordinary.map fun ⟨h⟩ => PLift.up fun code => by
+        let ordinary := c.ordinary.map fun ⟨h⟩ => TraceLift.up fun code => by
           simpa only [hi] using DJudge.vasgn (h code) hc ha (guard code)
         some ⟨c.ty, envAfter c.out x c.ty, .vasgn c.judged hc ha guard hi, ordinary⟩
       else none
@@ -41,7 +43,7 @@ def checkCallbackExpr (fuel : Nat) (κ : Ctx) (I : Ty) (fr : Frame) (ps : List T
       else none
     | .seq es, .seq ds => do
       let c ← checkCallbackSeq n κ I fr ps ret Γ es ds
-      some ⟨c.ty, c.out, .sequence c.judged, c.ordinary.map fun ⟨h⟩ => PLift.up fun code => DJudge.seq (h code)⟩
+      some ⟨c.ty, c.out, .sequence c.judged, c.ordinary.map fun ⟨h⟩ => TraceLift.up fun code => DJudge.seq (h code)⟩
     | .send (some recv) name args none, .prim dr claimed ds recvTy retTy => do
       if name != claimed then none else do
       let r ← checkCallbackExpr n κ I fr ps ret Γ recv dr
@@ -56,7 +58,7 @@ def checkCallbackExpr (fuel : Nat) (κ : Ctx) (I : Ty) (fr : Frame) (ps : List T
           let ordinary := do
             let ⟨hr⟩ ← r.ordinary
             let ⟨ha⟩ ← a.ordinary
-            some (PLift.up fun code => DJudge.prim (hr code) (ha code) (dprim?_sound hp) hf hs)
+            some (TraceLift.up fun code => DJudge.prim (hr code) (ha code) (dprim?_sound hp) hf hs)
           some ⟨τ, a.out, .prim r.judged a.judged (dprim?_sound hp) hf hs, ordinary⟩
         else none
         else none
@@ -95,7 +97,7 @@ def checkCallbackAll (fuel : Nat) (κ : Ctx) (I : Ty) (fr : Frame) (ps : List Ty
         let ordinary := do
           let ⟨he⟩ ← h.ordinary
           let ⟨ht⟩ ← t.ordinary
-          some (PLift.up fun code => DJudgeAll.cons (he code) (ht code) hp)
+          some (TraceLift.up fun code => DJudgeAll.cons (he code) (ht code) hp)
         some ⟨h.ty :: t.tys, t.out, .cons h.judged t.judged hp, ordinary⟩
       else none
     | _, _ => none
@@ -107,14 +109,14 @@ def checkCallbackSeq (fuel : Nat) (κ : Ctx) (I : Ty) (fr : Frame) (ps : List Ty
   | n + 1 => match es, ds with
     | [e], [d] => do
       let c ← checkCallbackExpr n κ I fr ps ret Γ e d
-      some ⟨c.ty, c.out, .last c.judged, c.ordinary.map fun ⟨h⟩ => PLift.up fun code => DJudgeSeq.last (h code)⟩
+      some ⟨c.ty, c.out, .last c.judged, c.ordinary.map fun ⟨h⟩ => TraceLift.up fun code => DJudgeSeq.last (h code)⟩
     | e :: e' :: es, d :: d' :: ds => do
       let h ← checkCallbackExpr n κ I fr ps ret Γ e d
       let t ← checkCallbackSeq n κ I fr ps ret h.out (e' :: es) (d' :: ds)
       let ordinary := do
         let ⟨he⟩ ← h.ordinary
         let ⟨ht⟩ ← t.ordinary
-        some (PLift.up fun code => DJudgeSeq.cons (he code) (ht code))
+        some (TraceLift.up fun code => DJudgeSeq.cons (he code) (ht code))
       some ⟨t.ty, t.out, .cons h.judged t.judged, ordinary⟩
     | _, _ => none
 end
@@ -143,4 +145,4 @@ def checkCallbackBody (fuel : Nat) (κ : Ctx) (I : Ty) (decl : Defn) (hint : Der
     else none
   | _ => none
 
-end Checker
+end Checker.Audit

@@ -4,6 +4,7 @@ import Books.TypeSoundness.Checker.Check.Check
 /-! Whole-definition checking without call values: actual source/hint agreement,
 declared callback domains, copied identities, overwrites and saved receivers. -/
 namespace Checker.BoundBodyCheckControls
+open Checker.Audit
 
 def call (x : String) (n : Int) (selector : String := "call") : Expr :=
   .send (some (.var .lvar x)) selector [.int n] none
