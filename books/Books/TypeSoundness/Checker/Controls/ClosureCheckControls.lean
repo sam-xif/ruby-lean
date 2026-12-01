@@ -2,6 +2,7 @@ import Books.TypeSoundness.Checker.Check.Check
 
 /-! Certificates never supply trusted closure code, capture identity or return types. -/
 namespace Checker.ClosureCheckControls
+open Checker.Audit
 
 def literal (body : Expr := .int 1) (params : List Param := [])
     (locals : List String := []) (name : String := "lambda") : Expr :=

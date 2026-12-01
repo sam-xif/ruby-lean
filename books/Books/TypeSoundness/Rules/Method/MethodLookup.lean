@@ -5,6 +5,7 @@ import Books.TypeSoundness.Rules.Method.MethodResolve
 
 set_option autoImplicit false
 namespace Checker.Soundness.Typed
+open Checker.Audit
 open RubyCore Checker Checker.Soundness
 
 /-- Ordinary top-level dispatch uses the installed table and the stored body derivation.

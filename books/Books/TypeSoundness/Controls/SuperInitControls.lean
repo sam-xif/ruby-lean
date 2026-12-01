@@ -10,6 +10,7 @@ pilot then consumes the parent's complete Integer domain, retaining a distinct c
 The child's installed body is already supported; no super checker admission is claimed. -/
 set_option autoImplicit false
 namespace Checker.Soundness.Typed.SuperInitControls
+open Checker.Audit
 open RubyCore Checker Checker.Soundness
 
 def parentInit : Defn := ⟨"initialize", [.req "sides"], .vasgn .ivar "@sides" (.var .lvar "sides")⟩

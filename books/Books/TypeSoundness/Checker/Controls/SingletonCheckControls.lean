@@ -3,6 +3,7 @@ import Books.TypeSoundness.Checker.Controls.ClassCheckControls
 /-! Own singleton admission checks annotations, code identity, caller/owner scope and cache
 refresh. The positive factory exercises definition, implicit new, nominal return and call. -/
 namespace Checker.SingletonCheckControls
+open Checker.Audit
 open ClassCheckControls (initDecl initHint fields getter getterHint plusDef plusHint)
 
 def factory (body : Expr := .send none "new" [.var .lvar "value"] none) : Expr :=

@@ -33,6 +33,7 @@ anything the checker's answer depends on.
 -/
 
 namespace Checker
+open Checker.Audit
 
 /-! ### The positive control: without one, every `false` below proves nothing
 . -/

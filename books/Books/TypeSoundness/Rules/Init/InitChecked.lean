@@ -12,9 +12,10 @@ theorem initJudge_sem {κ κ' : Ctx} {Γ Γ' : Env} {I I' τ : Ty} {e : Checker.
     (h : InitJudge κ Γ I e τ κ' Γ' I') : SemInitA κ Γ I e τ κ' Γ' I' :=
   initJudge_certified h dsemFam (closed_target dclinks)
 
-theorem _root_.Checker.CheckedInitializer.sem {κ : Ctx} {decl : Defn} (c : CheckedInitializer κ decl) :
-    SemInitA κ c.params .ivar0 decl.body c.ret κ c.out c.fields := initJudge_sem c.judged
+theorem _root_.Checker.Audit.CheckedInitializer.sem {κ : Ctx} {decl : Defn} (c : Audit.CheckedInitializer κ decl) :
+    SemInitA κ c.params .ivar0 decl.body c.ret κ c.out c.fields := initJudge_sem (Audit.InitJudge.toRaw c.judged)
 
 #print axioms initJudge_sem
+open Checker.Audit in
 #print axioms CheckedInitializer.sem
 end Checker.Soundness.Typed

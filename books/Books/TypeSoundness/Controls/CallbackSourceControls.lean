@@ -9,6 +9,7 @@ import Books.TypeSoundness.Rules.Closure.FlowSequence
 user dispatch, repeated yields and return. No entry-state or lookup premise is supplied. -/
 set_option autoImplicit false
 namespace Checker.Soundness.Typed.CallbackSourceControls
+open Checker.Audit
 open RubyCore Checker Checker.Soundness
 
 def declaration (name : String) : Defn := ⟨name, [], CallbackBodyCheckControls.twice⟩

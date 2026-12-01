@@ -4,7 +4,7 @@ import Books.TypeSoundness.Registry.Certify
 import Books.TypeSoundness.Conformance.Closure.Dispatch
 
 /-! Optional completeness of the full authoring judgments. These helpers
-certify raw DJudge/Certified/body proofs, which can use any authoring constructor
+certify raw DJudge proofs, checker results and body proofs, which can use any authoring constructor
 and therefore require every clink. The actual validateD safety theorems live in
 Soundness.lean and consume enabled evidence instead. Existing complete-registry
 method/instance/control clients import this module explicitly. -/
@@ -108,11 +108,11 @@ theorem djudge_proc_call {κ κ' : Ctx} {I I' : Ty} {Γ Γ' : Env} {e : Checker.
 
 /-- A checker result carries the generic semantic contract, including a method frame. -/
 theorem certified_context {κ : Ctx} {I : Ty} {Γ : Env} {e : Checker.Expr}
-    (c : Certified Γ e κ I) : SemSafeCtxA κ Γ I e c.ty c.ctx c.out c.spine :=
-  djudge_context c.judged
+    (c : Audit.Certified Γ e κ I) : SemSafeCtxA κ Γ I e c.ty c.ctx c.out c.spine :=
+  djudge_context (Audit.DJudge.toRaw c.judged)
 
 theorem certified_safe {κ : Ctx} {I : Ty} {Γ : Env} {e : Checker.Expr}
-    (c : Certified Γ e κ I) {m : Machine} (hm : StateOk κ Γ I m) : StuckFree m e :=
+    (c : Audit.Certified Γ e κ I) {m : Machine} (hm : StateOk κ Γ I m) : StuckFree m e :=
   (certified_context c).closed hm
 
 /-- An annotation-based body derivation crosses the same registry as whole programs. -/
