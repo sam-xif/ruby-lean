@@ -138,8 +138,10 @@ UNICODE_LEAN := $(GENERATED)/Unicode.lean
 # The CRuby-name and Unicode tables follow the pinned oracle's version, not
 # ordinary edits, so they rebuild only when their generator changes (or when the
 # file is missing — e.g. a fresh checkout). Generation is hermetic w.r.t. the
-# repo's pinned Ruby.
-$(CRUBY_NAMES): $(PKG)/scripts/gen_cruby_names.rb $(PKG)/scripts/cruby_feature_names.rb
+# repo's pinned Ruby. The name table also records the names each optional library
+# defines, and it loads them to find out, so it needs the pinned gems installed
+# (sorbet-runtime is one) and rebuilds when Gemfile.lock changes them.
+$(CRUBY_NAMES): $(PKG)/scripts/gen_cruby_names.rb $(PKG)/scripts/cruby_feature_names.rb $(STAMP)/bundle
 	cd $(PKG) && $(RUBY) scripts/gen_cruby_names.rb > RubyCore/Generated/CRubyNames.lean.tmp
 	@if cmp -s $@.tmp $@; then rm $@.tmp; touch $@; else mv $@.tmp $@; echo "  regenerated $@"; fi
 
