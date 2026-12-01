@@ -63,9 +63,8 @@ never optional.
    suite's `coverage-baseline.json` are compared on every run. Update one only
    with the command the check prints, in the same commit as the change that
    moved it, and never to hide a regression.
-6. **Regenerate, do not edit, generated files** (`ruby-lean/RubyCore/Generated/`,
-   `books/Books/TypeSoundness/Checker/Audit/`): `make gen`. Those in
-   `ruby-lean/RubyCore/Generated/` are build outputs and are not committed.
+6. **Regenerate, do not edit, generated files** (`ruby-lean/RubyCore/Generated/`):
+   `make gen`. They are build outputs and are not committed.
 7. **Fix a lint finding; do not suppress it.** No `noqa`, `rubocop:disable`,
    `shellcheck disable` or test skip. New code in `desugar/`, `books/Books/TypeSoundness/scripts/`
    or `difftest/` comes with unit tests, or its suite's coverage falls.

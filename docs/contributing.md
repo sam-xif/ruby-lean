@@ -112,12 +112,6 @@ Build with `make books` (or any other `make` target) rather than a bare
 `lake build` in a fresh checkout, or run `make gen` first, which writes them all.
 `make gen-check` fails if one of them is committed.
 
-The traced checker modules in `books/Books/TypeSoundness/Checker/Audit/` are
-also written by a script, `books/Books/TypeSoundness/scripts/generate_audited_checker.py`,
-but they are committed. After editing a checker source under
-`books/Books/TypeSoundness/Checker/Check/`, run `make gen`; `make gen-check`
-fails if they are stale.
-
 ## Adding Ruby to the model
 
 1. **Find what is missing.** `bin/ruby-lean --compare prog.rb` prints why a

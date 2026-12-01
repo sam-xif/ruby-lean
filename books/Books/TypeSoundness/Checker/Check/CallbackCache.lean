@@ -1,10 +1,12 @@
+import Books.TypeSoundness.Checker.Audit.Erase
 import Books.TypeSoundness.Checker.Check.BodyCache
 import Books.TypeSoundness.Checker.Check.CheckCallbackBody
 
 /-! Callback signatures belong to checked definitions. A changed context rechecks every
 body at the same domains, including uncalled methods; calls only select exact artifacts. -/
 set_option autoImplicit false
-namespace Checker
+namespace Checker.Audit
+open Checker
 
 structure CallableCallback (κ : Ctx) (I : Ty) (name : String) where
   decl : Defn
@@ -34,4 +36,4 @@ def refreshCallbackBodies (fuel : Nat) (κ : Ctx) (I : Ty) : List CachedCallback
     let tail ← refreshCallbackBodies fuel κ I cs
     some (⟨κ, I, c.decl, body, c.deriv⟩ :: tail)
 
-end Checker
+end Checker.Audit

@@ -33,8 +33,8 @@ does, and `make soundness` runs it first.
 | `Static/` | The tables, contexts and predicates that the typing rules are stated over |
 | `Judgment/` | The typing rules, as inductive judgments: `DJudge` and its companions |
 | `Guards/` | The decidable side conditions the rules use |
-| `Check/` | The executable checker: `Deriv` and `validateD` |
-| `Audit/` | Generated from `Check/` by `scripts/generate_audited_checker.py`: the same checker, also returning which rules a derivation used. Do not edit |
+| `Check/` | The executable checker: `Deriv` and `validateD`. Each check returns its typing judgment together with the list of rules it used, so `validateD` can refuse a derivation that uses a rule without a proof |
+| `Audit/` | What that rule list is built from: `Derive.lean` derives, from the judgments in `Judgment/`, copies indexed by the rules they use; `Erase.lean` maps each back to its plain judgment; `Permissions.lean` decides whether every rule in a list is enabled |
 | `Controls/` | Derivations the checker must refuse. Built with everything else, so a control that stops holding fails the build |
 | `ClinkPolicy.lean` | The list of enabled typing rules. `validateD` refuses a derivation that uses any other |
 

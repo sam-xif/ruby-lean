@@ -4,6 +4,7 @@ import Books.TypeSoundness.Checker.Guards.ClassCtx
 /-! Annotation-domain initializer checks, including uncalled bad bodies. These controls
 are supplemented by the whole-program definition/call checks in ClassCheckControls. -/
 namespace Checker.InitCheckControls
+open Checker.Audit
 
 private def κ : Ctx := initializerBodyCtx ctx0 "Packet"
 private def body : Expr := .vasgn .ivar "@payload" (.var .lvar "value")

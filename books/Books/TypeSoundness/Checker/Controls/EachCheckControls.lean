@@ -3,6 +3,7 @@ import Books.TypeSoundness.Checker.Check.Check
 /-! Attached blocks check source code, receiver-derived parameter types, physical
 capture ownership and the loop's caller-type fixed point. No hint supplies those facts. -/
 namespace Checker.EachCheckControls
+open Checker.Audit
 
 private def plusX : Expr := .send (some (.var .lvar "x")) "+" [.int 1] none
 private def plusHint : Deriv := .prim (.var .lvar "x") "+" [.intLit 1] .int .int

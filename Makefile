@@ -173,16 +173,14 @@ gen: ## Regenerate every generated Lean source
 	cd $(PKG) && $(GENPRELUDE) > RubyCore/Generated/Prelude.lean.tmp && mv RubyCore/Generated/Prelude.lean.tmp RubyCore/Generated/Prelude.lean
 	cd $(PKG) && $(RUBY) scripts/gen_cruby_names.rb  > RubyCore/Generated/CRubyNames.lean
 	cd $(PKG) && $(RUBY) scripts/gen_unicode.rb --verify > RubyCore/Generated/Unicode.lean
-	python3 books/Books/TypeSoundness/scripts/generate_audited_checker.py
 	cd $(PKG) && $(GENBOOTED) > RubyCore/Generated/BootedHeap.lean.tmp && mv RubyCore/Generated/BootedHeap.lean.tmp RubyCore/Generated/BootedHeap.lean
 
-gen-check: | $(STAMP) ## Fail if a generated Lean source is committed, or an audited checker module is stale
+gen-check: | $(STAMP) ## Fail if a generated Lean source is committed
 	@fail=0; \
 	for f in $$(git ls-files 'ruby-lean/RubyCore/Generated/*.lean'); do \
 	  if git show ":$$f" | head -3 | grep -qE '^(/- |-- )?(GENERATED|Generated) (by|from) '; then \
 	    echo "  generated, so must not be committed (git rm --cached): $$f"; fail=1; fi; \
 	done; \
-	python3 books/Books/TypeSoundness/scripts/generate_audited_checker.py --check || fail=1; \
 	if [ $$fail = 0 ]; then echo "  OK: no generated Lean source is committed"; fi; \
 	exit $$fail
 

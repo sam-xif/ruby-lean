@@ -5,6 +5,7 @@ import Books.TypeSoundness.Checker.Check.Check
 return annotations do not acquire nil facts from the absence of a listed field. -/
 set_option autoImplicit false
 namespace Checker.Soundness.Typed.NilFieldControls
+open Checker.Audit
 open RubyCore Checker NilFieldProgram
 
 def declHint (ret : Ty := .nilT) : Deriv :=

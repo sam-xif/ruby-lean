@@ -3,6 +3,7 @@ import Books.TypeSoundness.Checker.Controls.BoundBodyCheckControls
 /-! Full admission and hostile hints: definitions, aliases, live captures and cache
 refresh all cross validateD. A good callback cannot rescue a bad declared method domain. -/
 namespace Checker.BoundCallControls
+open Checker.Audit
 open BoundBodyCheckControls
 
 def definition : Expr := .def' "run" [.block (some "b")] (call "b" 5)
@@ -39,7 +40,7 @@ def writeCertificate (d : Deriv) : Deriv := .flow (.seq [hint aliasHint,
 #guard !(validateD (writeProgram (.seq [.vasgn .lvar "total" .nil, .int 1]))
   (writeCertificate (.seq [.vasgn .lvar "total" .nilLit, .intLit 1])))
 
-private def checked := (Checker.check 80 [] definition definitionHint).get (by decide)
+private def checked := (Checker.Audit.check 80 [] definition definitionHint).get (by decide)
 #guard (refreshBoundCallbackBodies 50 checked.ctx .ivar0 checked.cache.boundCallbacks).isSome
 #guard (refreshBoundCallbackBodies 50 (reserveNameCtx checked.ctx "call") .ivar0 checked.cache.boundCallbacks).isNone
 #guard (findBoundCallback checked.ctx .ivar0 "run" checked.cache.boundCallbacks).isSome
@@ -48,7 +49,7 @@ private def checked := (Checker.check 80 [] definition definitionHint).get (by d
 #guard validateD (.seq [definition, .def' "later" [] (.int 7), sourceCall [.req "x"] (block "x")])
   (.flow (.seq [definitionHint, .defDecl "later" [] .int (.intLit 7), .callBlock "run" (blockHint "x") .int]))
 
-private def unused (bs : List Ty) := (Checker.check 80 [] (.def' "run" [.block (some "b")] (.int 5))
+private def unused (bs : List Ty) := (Checker.Audit.check 80 [] (.def' "run" [.block (some "b")] (.int 5))
   (hint (.intLit 5) bs)).map (·.cache)
 #guard !(cacheSignaturesB ((unused [.int]).get (by decide)) ((unused [.cls "String"]).get (by decide)))
 

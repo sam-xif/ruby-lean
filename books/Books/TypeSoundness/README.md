@@ -66,7 +66,7 @@ Everything the checker is measured with is in this directory too.
 | `scripts/check-soundness.sh` | The whole check: what `make soundness` runs |
 | `scripts/srb_sigs.py`, `read_sigs.rb`, `emit_deriv.rb` | The untrusted scripts in front of the checker: read the signatures (with Sorbet, or with Prism for the browser) and propose a typing derivation |
 | `scripts/build_corpus.py`, `check_pipeline.py`, `record_baseline.py`, `cmp_sig_readers.py` | Run the corpus through those scripts; the pipeline's own controls; record expected answers; compare the two signature readers |
-| `scripts/generate_audited_checker.py`, `check-isolation.sh` | Regenerate `Checker/Audit/`; check that the checker imports nothing outside itself |
+| `scripts/check-isolation.sh` | Check that the checker imports nothing outside itself |
 | `scripts/run-comparator.sh` | What `make comparator` runs |
 | `Report/` | The corpus report that `make soundness` prints, and its executable (`corpus-report`) |
 | `Probes/AxiomAudit.lean` | Prints the axioms of the supporting lemmas and of a few worked end-to-end theorems; the check fails on any outside Lean's three |

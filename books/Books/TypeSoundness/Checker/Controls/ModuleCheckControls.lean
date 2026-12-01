@@ -3,6 +3,7 @@ import Books.TypeSoundness.Checker.Check.Check
 /-! Module certificates check bodies, preserve caller locals and grant no allocator.
 Inferred signatures are ordinary untrusted defDecl hints, checked even when uncalled. -/
 namespace Checker.ModuleCheckControls
+open Checker.Audit
 
 def declaration (name : String) (body : Expr := .int 7) : Expr :=
   .module' name (.defs .self' "answer" [] body)

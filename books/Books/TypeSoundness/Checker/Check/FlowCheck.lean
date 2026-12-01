@@ -1,10 +1,12 @@
+import Books.TypeSoundness.Checker.Audit.Erase
 import Books.TypeSoundness.Checker.Check.Certified
 import Books.TypeSoundness.Checker.Check.BoundCallbackCache
 
 /-! Proof-producing local-flow checking. The ordinary checker is a callback at
 strictly smaller fuel, including when the stored body is larger than the call. -/
 set_option autoImplicit false
-namespace Checker
+namespace Checker.Audit
+open Checker
 
 structure CertifiedFlow (κ : Ctx) (Γ : Env) (I : Ty) (incoming : LocalFacts) (e : Expr) where
   ty : Ty
@@ -13,7 +15,8 @@ structure CertifiedFlow (κ : Ctx) (Γ : Env) (I : Ty) (incoming : LocalFacts) (
   out : Env
   spine : Ty
   facts : LocalFacts
-  judged : DFlow κ Γ I incoming e ty current ctx out spine facts
+  {rulesUsed : List String}
+  judged : DFlow (used := rulesUsed) κ Γ I incoming e ty current ctx out spine facts
   cache : CheckedCache := {}
 
 structure CertifiedFlowSeq (κ : Ctx) (Γ : Env) (I : Ty) (incoming : LocalFacts) (es : List Expr) where
@@ -23,7 +26,8 @@ structure CertifiedFlowSeq (κ : Ctx) (Γ : Env) (I : Ty) (incoming : LocalFacts
   out : Env
   spine : Ty
   facts : LocalFacts
-  judged : DFlowSeq κ Γ I incoming es ty current ctx out spine facts
+  {rulesUsed : List String}
+  judged : DFlowSeq (used := rulesUsed) κ Γ I incoming es ty current ctx out spine facts
   cache : CheckedCache := {}
 
 abbrev OrdinaryCheck := (Γ : Env) → (e : Expr) → Deriv → (κ : Ctx) → (I : Ty) →
@@ -35,7 +39,8 @@ structure CertifiedFlowAll (κ : Ctx) (Γ : Env) (I : Ty) (incoming : LocalFacts
   out : Env
   spine : Ty
   facts : LocalFacts
-  judged : DFlowAll κ Γ I incoming es tys ctx out spine facts
+  {rulesUsed : List String}
+  judged : DFlowAll (used := rulesUsed) κ Γ I incoming es tys ctx out spine facts
   cache : CheckedCache := {}
 
 /-- Bind exactly the checked argument types to source-required names. No hint supplies
@@ -365,4 +370,4 @@ def checkFlowAll (fuel : Nat) (ordinary : OrdinaryCheck) (κ : Ctx) (Γ : Env) (
       else none
     | _, _ => none
 end
-end Checker
+end Checker.Audit

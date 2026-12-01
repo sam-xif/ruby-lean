@@ -9,14 +9,14 @@ namespace Checker.Soundness.Typed
 open RubyCore Checker Checker.Soundness
 
 theorem checked_bound_callback_body_uniform {κ : Ctx} {I : Ty} {decl : Defn}
-    (c : CheckedBoundCallbackBody κ I decl) :
+    (c : Audit.CheckedBoundCallbackBody κ I decl) :
     ∀ code, SemMethodFlowBody κ I ⟨"Object", "Object", decl.name, false⟩ c.blockArgs c.blockRet
       [(c.localName, .clos code .ivar0 .never)] ⟨[c.localName]⟩ decl.body c.ret c.callback
       (c.out.instantiate code) c.outFacts :=
-  fun code => dmethodFlow_context (c.judged code)
+  fun code => dmethodFlow_context (Audit.DMethodFlow.toRaw (c.judged code))
 
 theorem checked_bound_callback_body_context {κ : Ctx} {I : Ty} {decl : Defn}
-    (c : CheckedBoundCallbackBody κ I decl) {Γ : Env} (cb : CheckedCallback κ Γ I)
+    (c : Audit.CheckedBoundCallbackBody κ I decl) {Γ : Env} (cb : CheckedCallback κ Γ I)
     (hp : cb.params.map (·.2) = c.blockArgs) (hr : cb.ret = c.blockRet) :
     SemMethodFlow cb ⟨"Object", "Object", decl.name, false⟩
       [(c.localName, .clos cb.code .ivar0 .never)] ⟨[c.localName]⟩ decl.body c.ret c.callback
@@ -24,7 +24,7 @@ theorem checked_bound_callback_body_context {κ : Ctx} {I : Ty} {decl : Defn}
   checked_bound_callback_body_uniform c cb.code cb hp hr
 
 theorem checked_bound_callback_call {κ : Ctx} {Γ : Env} {I : Ty} {decl : Defn}
-    (c : CheckedBoundCallbackBody κ I decl) {cb : CheckedCallback κ Γ I}
+    (c : Audit.CheckedBoundCallbackBody κ I decl) {cb : CheckedCallback κ Γ I}
     (hargs : cb.params.map (·.2) = c.blockArgs) (hret : cb.ret = c.blockRet)
     {m : Machine} {cl : Closure} {o : ObjId} {md : MethodDef}
     (hm : StateOk κ Γ I m) (hk : m.kont = [])

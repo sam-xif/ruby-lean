@@ -1,7 +1,9 @@
+import Books.TypeSoundness.Checker.Audit.Erase
 import Books.TypeSoundness.Checker.Check.SingletonCache
 
 set_option autoImplicit false
-namespace Checker
+namespace Checker.Audit
+open Checker
 
 /-- A checked answer: the type and every outgoing state index, with their derivation.
 No outgoing declaration table is reconstructed separately from the expression proof. -/
@@ -10,7 +12,8 @@ structure Certified (Γ : Env) (e : Expr) (κ : Ctx := ctx0) (I : Ty := .ivar0) 
   out : Env
   ctx : Ctx
   spine : Ty
-  judged : DJudge Γ e ty out κ I ctx spine
+  {rulesUsed : List String}
+  judged : DJudge (used := rulesUsed) Γ e ty out κ I ctx spine
   cache : CheckedCache := {}
 
 /-- Only a proved same-class instance-to-nominal conversion supplements exact returns.
@@ -33,7 +36,8 @@ structure CertifiedAll (Γ : Env) (es : List Expr) (κ : Ctx := ctx0) (I : Ty :=
   out : Env
   ctx : Ctx
   spine : Ty
-  judged : DJudgeAll Γ es tys out κ I ctx spine
+  {rulesUsed : List String}
+  judged : DJudgeAll (used := rulesUsed) Γ es tys out κ I ctx spine
   cache : CheckedCache := {}
 
 structure CertifiedSeq (Γ : Env) (es : List Expr) (κ : Ctx := ctx0) (I : Ty := .ivar0) where
@@ -41,7 +45,8 @@ structure CertifiedSeq (Γ : Env) (es : List Expr) (κ : Ctx := ctx0) (I : Ty :=
   out : Env
   ctx : Ctx
   spine : Ty
-  judged : DJudgeSeq Γ es ty out κ I ctx spine
+  {rulesUsed : List String}
+  judged : DJudgeSeq (used := rulesUsed) Γ es ty out κ I ctx spine
   cache : CheckedCache := {}
 
 structure CertifiedPairs (Γ : Env) (ps : List (Expr × Expr)) (κ : Ctx := ctx0) (I : Ty := .ivar0) where
@@ -50,18 +55,21 @@ structure CertifiedPairs (Γ : Env) (ps : List (Expr × Expr)) (κ : Ctx := ctx0
   out : Env
   ctx : Ctx
   spine : Ty
-  judged : DJudgePairs Γ ps keys vals out κ I ctx spine
+  {rulesUsed : List String}
+  judged : DJudgePairs (used := rulesUsed) Γ ps keys vals out κ I ctx spine
   cache : CheckedCache := {}
 
 structure CertifiedRec (κ : Ctx) (I : Ty) (s : RecScope) (Γ : Env) (e : Expr) where
   ty : Ty
   out : Env
-  judged : DJudgeRec κ I s Γ e ty out
+  {rulesUsed : List String}
+  judged : DJudgeRec (used := rulesUsed) κ I s Γ e ty out
 
 structure CertifiedRecAll (κ : Ctx) (I : Ty) (s : RecScope) (Γ : Env) (es : List Expr) where
   tys : List Ty
   out : Env
-  judged : DJudgeRecAll κ I s Γ es tys out
+  {rulesUsed : List String}
+  judged : DJudgeRecAll (used := rulesUsed) κ I s Γ es tys out
 
 
-end Checker
+end Checker.Audit
