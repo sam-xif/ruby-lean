@@ -1,3 +1,4 @@
+import Books.TypeSoundness.Checker.Audit.Erase
 import Books.TypeSoundness.Checker.Judgment.DJudge
 import Books.TypeSoundness.Checker.Check.CheckInit
 import Books.TypeSoundness.Checker.Guards.MemberRoute
@@ -7,14 +8,16 @@ import Books.TypeSoundness.Checker.Check.MethodFlowCertificate
 /-! Annotation-checked body artifacts. Lookup proves code membership and exact context;
 neither cached signatures nor a receiver's call-site shape can stand in for a body proof. -/
 set_option autoImplicit false
-namespace Checker
+namespace Checker.Audit
+open Checker
 
 /-- A result checked over the entire parameter domain, with its own outgoing locals.
 This proof can retain information that the declared return annotation forgets. -/
 structure CheckedResult (κ : Ctx) (I : Ty) (decl : Defn) (params : List SigParam) (ty : Ty) where
   out : Env
   firstOrder : FirstOrder ty = true
-  judged : DJudge params decl.body ty out κ I κ I
+  {rulesUsed : List String}
+  judged : DJudge (used := rulesUsed) params decl.body ty out κ I κ I
 
 structure CheckedBody (κ : Ctx) (I : Ty) (decl : Defn) where
   params : List SigParam
@@ -23,7 +26,8 @@ structure CheckedBody (κ : Ctx) (I : Ty) (decl : Defn) where
   paramShape : decl.params = params.map (fun p => Param.req p.1)
   paramsFO : ∀ p ∈ params, FirstOrder p.2 = true ∧ isAliasTy p.2 = false
   returnFO : FirstOrder ret = true
-  judged : DJudge params decl.body ret out κ I κ I
+  {rulesUsed : List String}
+  judged : DJudge (used := rulesUsed) params decl.body ret out κ I κ I
   refined : Option ((ty : Ty) × CheckedResult κ I decl params ty) := none
 
 /-- Call hints choose only between two body proofs; a nominal annotation grants no fields. -/
@@ -166,4 +170,4 @@ def findMember (κ : Ctx) (c : Cls) (name : String) : List CachedMember → Opti
 def memberFields (κ : Ctx) (c : Cls) (cache : CheckedCache) : Ty :=
   ((findInitializer κ c cache.initializers).map (·.body.fields)).getD .ivar0
 
-end Checker
+end Checker.Audit

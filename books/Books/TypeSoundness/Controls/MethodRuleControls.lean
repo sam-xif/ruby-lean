@@ -8,6 +8,7 @@ The single body artifact is checked from annotations and reused. -/
 
 set_option autoImplicit false
 namespace Checker.Soundness.Typed
+open Checker.Audit
 open RubyCore Checker Checker.Soundness
 
 private def decl : Defn := ⟨"add", [.req "x", .req "y"],

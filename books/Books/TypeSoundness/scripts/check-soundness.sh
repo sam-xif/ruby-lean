@@ -93,8 +93,6 @@ sys.exit(1 if extra else 0)' "$out"
 
 # 1.
 stage "the checker is isolated from the model" $S/check-isolation.sh
-stage "the checker's generated sources are fresh" \
-  python3 $S/generate_audited_checker.py --check
 
 # 2. The registry first, so a rule without a proof is reported as that and not
 #    as a failure somewhere downstream of it.

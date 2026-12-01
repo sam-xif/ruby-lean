@@ -1,10 +1,12 @@
+import Books.TypeSoundness.Checker.Audit.Erase
 import Books.TypeSoundness.Checker.Check.CallbackCache
 import Books.TypeSoundness.Checker.Check.CheckMethodFlow
 
 /-! Explicit-block definitions retain their all-code proofs and declared domains.
 Context changes recheck every body, including methods that are never called. -/
 set_option autoImplicit false
-namespace Checker
+namespace Checker.Audit
+open Checker
 
 structure CallableBoundCallback (κ : Ctx) (I : Ty) (name : String) where
   decl : Defn
@@ -36,4 +38,4 @@ def refreshBoundCallbackBodies (fuel : Nat) (κ : Ctx) (I : Ty) :
     let tail ← refreshBoundCallbackBodies fuel κ I cs
     some (⟨κ, I, c.decl, body, c.deriv⟩ :: tail)
 
-end Checker
+end Checker.Audit

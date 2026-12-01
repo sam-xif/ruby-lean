@@ -24,7 +24,7 @@ private def legacyCodeB (md : MethodDef) : Bool :=
 #guard !ordinaryMethodCodeB Boot.objectId [] { retargetedMethod with forTargets := none }
 #guard ordinaryMethodCodeB Boot.objectId []
   { retargetedMethod with fromBlock := false, forTargets := none }
-#guard (Checker.check 100 [("y", .int)]
+#guard (Checker.Audit.check 100 [("y", .int)]
   (.send (some (.var .lvar "y")) "+" [.int 1] none)
   (.prim (.var .lvar "y") "+" [.intLit 1] .int .int)).isSome
 #guard match Interp.enterUserMethod bootMachine bootMachine.currentFrame.self

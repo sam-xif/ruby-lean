@@ -6,6 +6,7 @@ import Books.TypeSoundness.Rules.Instance.InstanceRun
 annotated binding/body, and frame return are composed; constructor payload remains explicit. -/
 set_option autoImplicit false
 namespace Checker.Soundness.Typed
+open Checker.Audit
 open RubyCore Checker Checker.Soundness
 
 theorem checked_instance_call_from_main {κ : Ctx} {Γ : Env} {I Ib : Ty} {m : Machine}

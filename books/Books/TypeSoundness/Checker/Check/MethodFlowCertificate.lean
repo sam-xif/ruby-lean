@@ -1,9 +1,11 @@
+import Books.TypeSoundness.Checker.Audit.Erase
 import Books.TypeSoundness.Checker.Check.MethodLocalTy
 
 /-! Code-polymorphic certificates: every stored derivation works for all callback
 codes, while the local type records the opaque code until actual method entry. -/
 set_option autoImplicit false
-namespace Checker
+namespace Checker.Audit
+open Checker
 
 structure CertifiedMethodFlow (κ : Ctx) (I : Ty) (fr : Frame) (ps : List Ty) (ret : Ty)
     (Γ : MethodLocalEnv) (facts : CallbackFacts) (e : Expr) where
@@ -13,7 +15,8 @@ structure CertifiedMethodFlow (κ : Ctx) (I : Ty) (fr : Frame) (ps : List Ty) (r
   outFacts : CallbackFacts
   typeValid : ty.validB = true
   envValid : out.validB = true
-  judged : ∀ code, DMethodFlow κ I fr ps ret (Γ.instantiate code) facts e
+  {rulesUsed : List String}
+  judged : ∀ code, DMethodFlow (used := rulesUsed) κ I fr ps ret (Γ.instantiate code) facts e
     (ty.instantiate code) callback (out.instantiate code) outFacts
 
 structure CertifiedMethodFlowSeq (κ : Ctx) (I : Ty) (fr : Frame) (ps : List Ty) (ret : Ty)
@@ -24,7 +27,8 @@ structure CertifiedMethodFlowSeq (κ : Ctx) (I : Ty) (fr : Frame) (ps : List Ty)
   outFacts : CallbackFacts
   typeValid : ty.validB = true
   envValid : out.validB = true
-  judged : ∀ code, DMethodFlowSeq κ I fr ps ret (Γ.instantiate code) facts es
+  {rulesUsed : List String}
+  judged : ∀ code, DMethodFlowSeq (used := rulesUsed) κ I fr ps ret (Γ.instantiate code) facts es
     (ty.instantiate code) callback (out.instantiate code) outFacts
 
 /-- A complete lone-&b definition checked before any callback or call values are known.
@@ -41,8 +45,9 @@ structure CheckedBoundCallbackBody (κ : Ctx) (I : Ty) (decl : Defn) where
   blockArgsFO : blockArgs.all (fun τ => FirstOrder τ && !isAliasTy τ) = true
   blockReturnFO : FirstOrder blockRet = true
   returnFO : FirstOrder ret = true
-  judged : ∀ code, DMethodFlow κ I ⟨"Object", "Object", decl.name, false⟩ blockArgs blockRet
+  {rulesUsed : List String}
+  judged : ∀ code, DMethodFlow (used := rulesUsed) κ I ⟨"Object", "Object", decl.name, false⟩ blockArgs blockRet
     [(localName, .clos code .ivar0 .never)] ⟨[localName]⟩ decl.body ret callback
     (out.instantiate code) outFacts
 
-end Checker
+end Checker.Audit

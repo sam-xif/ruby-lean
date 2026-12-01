@@ -1,12 +1,11 @@
 import Books.TypeSoundness.Checker.Check.Raw
-import Books.TypeSoundness.Checker.Audit.Raw
 import Books.TypeSoundness.Checker.Audit.Permissions
 import Books.TypeSoundness.Checker.ClinkPolicy
 
-/-! The production acceptance boundary. The traced checker is generated from
-Raw and its body/cache helpers. Its result contains a constructor-indexed proof
-and the computational trace of every rule used. Acceptance checks that trace
-against the shared registry policy, with no expression-specific allowlist. -/
+/-! The production acceptance boundary. The checker (`Raw` and its body/cache
+helpers) returns a constructor-indexed proof together with the computational
+trace of every rule used. Acceptance checks that trace against the shared
+registry policy, with no expression-specific allowlist. -/
 set_option autoImplicit false
 namespace Checker
 

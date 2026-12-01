@@ -3,6 +3,7 @@ import Books.TypeSoundness.Checker.Controls.SingletonCheckControls
 /-! Retain a body's proved result while still checking its declared annotation. Calls may
 request either proof, but cannot invent fields or specialize a declared parameter domain. -/
 namespace Checker.ResultControls
+open Checker.Audit
 open ClassCheckControls
 
 def identity (body : Expr := .self') : Expr := .def' "myself" [] body
