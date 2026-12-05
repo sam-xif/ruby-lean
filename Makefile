@@ -103,8 +103,8 @@ $(STAMP)/bundle: Gemfile Gemfile.lock | $(STAMP)
 	@touch $@
 
 # ── Generated Lean sources ───────────────────────────────────────────────────
-# NOT committed: build outputs, regenerated from their inputs (see the READMEs in
-# RubyCore/Generated/ and Checker/Audit/). Every target that compiles the model
+# NOT committed: build outputs, regenerated from their inputs (see
+# RubyCore/Generated/README.md). Every target that compiles the model
 # or the books depends on the rule that produces them, so a fresh `make` builds
 # them first; `make gen-check` fails if one is ever committed. A bare `lake build`
 # with no prior `make` will not find them — run `make gen` once (needs Ruby).
@@ -153,19 +153,6 @@ $(UNICODE_LEAN): $(PKG)/scripts/gen_unicode.rb
 # present (BootedHeap, below, is produced by the model itself).
 GEN_LEAN := $(PRELUDE_LEAN) $(CRUBY_NAMES) $(UNICODE_LEAN)
 
-# The audited checker: generate_audited_checker.py rewrites some of
-# Checker/Check/*.lean into Checker/Audit/ (the modules it lists; Audit/ also
-# holds hand-written sources). A stamp, since one run writes all of them; the
-# checker imports them, so they must exist before `validate-one` builds.
-AUDIT_SRC := books/Books/TypeSoundness/scripts/generate_audited_checker.py \
-             $(wildcard books/Books/TypeSoundness/Checker/Check/*.lean)
-# `--list` prints paths relative to books/Books/; make them repo-root-relative so
-# they match .gitignore and are removable from the root by `clean`.
-AUDIT_OUT := $(addprefix books/Books/,$(shell python3 books/Books/TypeSoundness/scripts/generate_audited_checker.py --list))
-$(STAMP)/audit: $(AUDIT_SRC) | $(STAMP)
-	python3 books/Books/TypeSoundness/scripts/generate_audited_checker.py
-	@touch $@
-
 # The state the prelude boot leaves behind, as terms (BootedHeap.lean). A build
 # artifact like the others: its generator is the model itself. Its input is the
 # whole model plus the generated tables above (so those regenerate first), and
@@ -189,19 +176,14 @@ gen: ## Regenerate every generated Lean source
 	python3 books/Books/TypeSoundness/scripts/generate_audited_checker.py
 	cd $(PKG) && $(GENBOOTED) > RubyCore/Generated/BootedHeap.lean.tmp && mv RubyCore/Generated/BootedHeap.lean.tmp RubyCore/Generated/BootedHeap.lean
 
-gen-check: | $(STAMP) ## Fail if a generated Lean source is committed, or .gitignore disagrees with the audit generator
+gen-check: | $(STAMP) ## Fail if a generated Lean source is committed, or an audited checker module is stale
 	@fail=0; \
-	for f in $$(git ls-files 'ruby-lean/RubyCore/Generated/*.lean' \
-	                         'books/Books/TypeSoundness/Checker/Audit/*.lean'); do \
+	for f in $$(git ls-files 'ruby-lean/RubyCore/Generated/*.lean'); do \
 	  if git show ":$$f" | head -3 | grep -qE '^(/- |-- )?(GENERATED|Generated) (by|from) '; then \
 	    echo "  generated, so must not be committed (git rm --cached): $$f"; fail=1; fi; \
 	done; \
-	sed -n 's|^\(books/Books/TypeSoundness/Checker/Audit/.*\.lean\)$$|\1|p' .gitignore | sort > $(STAMP)/audit-ignored; \
-	printf '%s\n' $(AUDIT_OUT) | sort > $(STAMP)/audit-written; \
-	if ! cmp -s $(STAMP)/audit-ignored $(STAMP)/audit-written; then \
-	  echo "  .gitignore's audited-checker list differs from generate_audited_checker.py --list (< ignored, > written):"; \
-	  diff $(STAMP)/audit-ignored $(STAMP)/audit-written | grep '^[<>]' | sed 's/^/    /'; fail=1; fi; \
-	if [ $$fail = 0 ]; then echo "  OK: no generated Lean source is committed; the audit ignore list matches"; fi; \
+	python3 books/Books/TypeSoundness/scripts/generate_audited_checker.py --check || fail=1; \
+	if [ $$fail = 0 ]; then echo "  OK: no generated Lean source is committed"; fi; \
 	exit $$fail
 
 # ── Lean ─────────────────────────────────────────────────────────────────────
@@ -214,7 +196,7 @@ gen-check: | $(STAMP) ## Fail if a generated Lean source is committed, or .gitig
 
 CHECKER_BIN := books/.lake/build/bin
 
-lean-exes: $(GEN_LEAN) $(BOOTED_LEAN) $(STAMP)/audit ## Just the rubycore and validate-one executables
+lean-exes: $(GEN_LEAN) $(BOOTED_LEAN) ## Just the rubycore and validate-one executables
 	cd $(PKG) && $(LAKE) build --log-level=error rubycore
 	cd books && $(LAKE) build --log-level=error validate-one
 
@@ -227,13 +209,13 @@ $(LEAN_BIN)/rubycore $(CHECKER_BIN)/validate-one: lean-exes ;
 # books/ is a second Lake package that uses ruby-lean/ as a library, so these
 # wait for `lean-exes`: two Lakes never build ruby-lean/.lake at once.
 
-books: lean-exes $(STAMP)/audit ## Build every proof book: every file under books/Books/
+books: lean-exes ## Build every proof book: every file under books/Books/
 	cd books && $(LAKE) build
 
 metatheory: lean-exes ## The model's metatheory: build it, audit its axioms, check the booted heap's assumptions
 	books/Books/Metatheory/scripts/check-metatheory.sh
 
-soundness: $(GEN_LEAN) $(BOOTED_LEAN) $(STAMP)/audit $(STAMP)/uv deps ## The checker's soundness theorem, its controls, and the checker on the corpus
+soundness: $(GEN_LEAN) $(BOOTED_LEAN) $(STAMP)/uv deps ## The checker's soundness theorem, its controls, and the checker on the corpus
 	books/Books/TypeSoundness/scripts/check-soundness.sh
 
 comparator: lean-exes ## Re-check the soundness theorem with leanprover/comparator (fetches and builds it)
@@ -386,7 +368,7 @@ check-not-weakened: ## Fail if the working tree weakens a check relative to BASE
 
 clean: ## Remove build outputs in the tree (keeps .lake, venvs and caches)
 	rm -rf $(STAMP) site playground/dist playground/dist.tar.gz $(WASM_OUT)/*.wasm books/Books/TypeSoundness/build \
-	       $(GENERATED)/*.lean $(AUDIT_OUT)
+	       $(GENERATED)/*.lean
 
 distclean: clean ## Also remove .lake, the difftest venv, harvested corpora and download caches
 	rm -rf $(PKG)/.lake books/.lake difftest/.venv $(BOOTSTRAP) $(CACHE) $(WASM_CACHE)
