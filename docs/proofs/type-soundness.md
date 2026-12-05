@@ -84,7 +84,9 @@ with the proof as a field, so a rule cannot be registered without it.
 `books/Books/TypeSoundness/Checker/ClinkPolicy.lean` lists the rules that are enabled. A rule
 that is not listed is refused by `validateD`, so the theorem never speaks about
 it. All 131 rules are currently enabled and proved; `make soundness` prints the
-count.
+count. [How a disabled rule is refused](https://github.com/sam-xif/ruby-lean/blob/main/books/Books/TypeSoundness/Checker/README.md#how-a-disabled-rule-is-refused)
+explains how the checker records which rules a derivation used, and why the
+proof can rely on that record.
 
 In the source, a rule together with its proof is called a *clink*.
 
