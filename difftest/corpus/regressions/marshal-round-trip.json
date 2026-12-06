@@ -1,0 +1,10 @@
+{
+  "status": "fixed",
+  "filed_by": "hand-filed with the Marshal core (M3), not campaign output",
+  "arm": "hand",
+  "case_id": "marshal-round-trip",
+  "observed_then": "sut_unsupported",
+  "diff_then": "Marshal was a bare CRuby constant name: every use gated",
+  "note": "Marshal.dump and Marshal.load model format 4.8 for nil, booleans, Integer (i and l), Float, Symbol, String (ASCII-8BIT, and UTF-8 with the E ivar), Array, Hash without a default, Range, and plain instances of program-defined classes, with the object (@) and symbol (;) tables. The program prints the dumped bytes whole and each restored value, and checks that shared and cyclic structure keep their identity. Exact program agrees with CRuby 4.0.5.",
+  "fixed_in": "Marshal core in the prelude (dump and load of hook-free values)"
+}

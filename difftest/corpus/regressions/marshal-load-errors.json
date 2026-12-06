@@ -1,0 +1,10 @@
+{
+  "status": "fixed",
+  "filed_by": "hand-filed with the Marshal core (M3), not campaign output",
+  "arm": "hand",
+  "case_id": "marshal-load-errors",
+  "observed_then": "sut_unsupported",
+  "diff_then": "Marshal was a bare CRuby constant name: every use gated",
+  "note": "The exceptions Marshal.load raises: TypeError for a newer minor version (naming 4.8 and the given version), ArgumentError \"marshal data too short\" for a stream that ends early, ArgumentError \"undefined class/module <name>\" for an unknown class, and trailing bytes ignored. Exact program agrees with CRuby 4.0.5.",
+  "fixed_in": "Marshal core in the prelude"
+}

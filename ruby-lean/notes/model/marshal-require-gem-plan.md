@@ -174,29 +174,37 @@ Model `Marshal.dump`/`Marshal.load` for the values that carry no user code:
 `Array`, `Hash`, `Range`, plain objects (class + ivars), and the back-reference
 / symbol-reference table the format uses for shared and cyclic structure.
 
-Design, keyed to the project's style for serialization:
+**Status: done.** `Marshal` is a module in `prelude/core/90-marshal.rb`; the
+regression cases `marshal-round-trip`, `marshal-float-digits` and
+`marshal-load-errors` in `difftest/corpus/regressions/` pin it against CRuby.
 
-- **`dump` is a pure fold, like JSON generation.** `prelude/features/json.rb`
-  already models generation as a total fold over the value and *declines to
-  parse*. `Marshal.dump` is the analogue: a pure `Value → String` (the version
-  header `\x04\x08` + typed, length-prefixed encoding) computed from the heap.
-  This is honest and fully testable against CRuby byte-for-byte.
-- **`load` is the hard direction** and must be a *small step*, not a pure
-  decoder, because reconstruction dispatches user methods (M4). Represent the
-  Marshal byte string as input consumed by a continuation (`Machine.kont`), so
-  that when reconstruction needs to call `#hash` on a key or an object's
-  `marshal_load`, it suspends into ordinary dispatch and resumes — the same
-  pattern `require` uses to run a body and come back (`requireK`).
-- **Back-references.** The format's object/symbol tables are reconstruction
-  state carried in the load continuation, not global heap state.
-- **Decline, don't approximate.** Any tag the model does not handle
-  (`Data`-struct, `bignum` beyond modeled `Integer`, user-marshal classes not
-  yet in M4) gates `unsupported "Marshal.load of a <tag> record"`. A malformed
-  stream gates rather than guessing CRuby's `ArgumentError "marshal data too
-  short"` until M-errno gives that message exactly.
-- **Difftest.** Round-trip `Marshal.load(Marshal.dump(x))` for each hook-free
-  value, and load of *fixture* byte strings produced by CRuby offline, compared
-  to CRuby's own load result. Fixtures are benign values only.
+How it is built:
+
+- **Both directions are prelude Ruby.** `dump` is a fold over the value into an
+  ASCII-8BIT String, as JSON generation is. `load` is also Ruby rather than a
+  `Machine.kont` decoder: rebuilding with ordinary sends (`Array#push`,
+  `Hash#[]=`, `allocate`, `instance_variable_set`) means every place where CRuby
+  dispatches into user code during a load is already a dispatch in the model,
+  so M4's hooks are more sends, not a new suspension mechanism. Where CRuby
+  calls a C function directly and the prelude calls a Ruby method, a program
+  that redefines that method is declined (`__program_defines?`).
+- **What is a plain object** is decided natively (`__marshal_kind`,
+  `__marshal_plain_class?`): payload `.none`, no singleton class, and every
+  class up to `Object` defined by the program. Classes the prelude or a modeled
+  library defines can be native data in CRuby, so they decline.
+- **Identity.** The object table keys real objects by `equal?`. Flonum-range
+  Floats are keyed by value (they are immediates in CRuby). Heap Floats
+  (`-0.0`, NaN, infinities, out-of-range exponents) and Bignums have identity
+  in CRuby that the model's values lack, so meeting one twice declines.
+- **Exact errors.** A newer minor version, a short stream and an undefined class
+  raise CRuby's exceptions and messages; anything else malformed declines.
+- **Declined:** the user hooks and their `U`/`u` records; an ASCII-only String
+  that is not ASCII-8BIT (`E` true or false depends on UTF-8 versus US-ASCII,
+  which the model does not track); a Hash with a default; Structs, exceptions,
+  classes, modules, subclasses of core classes, singletons; a restored Hash key
+  whose class defines `hash` or `eql?` (see M4).
+- **Found on the way:** `String#to_f` rounded in several steps and was one unit
+  in the last place off for some inputs; it now rounds once (`decimalToFloat`).
 
 ### M4 — `Marshal` user hooks: where chaining becomes expressible
 
@@ -218,10 +226,12 @@ The four hooks, each an ordinary dispatch during `load`:
 - **`Hash` rehash dispatch.** Restoring a `Hash` inserts each restored key,
   which **calls `#hash` and `#eql?`** on that key object. This is the chain's
   trigger and the post's core point: it is core-language behaviour, not a
-  removable override. Model it as: `load`, having reconstructed a key, performs
-  the ordinary hash-insert, which already dispatches `#hash`/`#eql?` in
-  `Builtins/Collections.lean`. No new mechanism — the key is that a *user
-  object* restored by Marshal flows into the normal insert.
+  removable override. `load` already performs the ordinary insert
+  (`Hash#[]=`). **But the model's Hash does not dispatch a program's `#hash` or
+  `#eql?` at all**: `{ k => 1 }[k2]` with a user-defined `hash`/`eql?` answers
+  `nil` and never calls them, a wrong answer outside Marshal too. M3 declines
+  such a key on load. M4 starts by making `Hash` dispatch `#hash`/`#eql?` on
+  user keys (or decline them everywhere), then lifts that decline.
 
 Because every hook is ordinary dispatch, an assembled chain is just a sequence
 of sends triggered by one `Marshal.load`. The model does not need to know it is

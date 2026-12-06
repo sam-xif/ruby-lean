@@ -529,6 +529,10 @@ def byteStrAwareBids : List String :=
    "Object#inspect", "Object#to_s", "Object#p", "Object#__user_defines?", "Object#instance_variables_to_inspect",
    -- reads the method table, never the value
    "Object#__default_inspect?",
+   -- store a reference to the operand in the Array, never read its bytes
+   "Array#push", "Array#<<",
+   -- read the receiver's class and payload kind, never its bytes
+   "Object#__marshal_kind", "Object#__marshal_plain_class?", "Object#__program_defines?",
    -- renders the receiver's *class name* and address, never its payload
    "Object#__any_to_s",
    -- reads and writes neither operand, only the frame's `$~` routing
