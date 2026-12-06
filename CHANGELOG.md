@@ -24,6 +24,10 @@
   fail a change that weakens a check: a recorded result that fell, a dropped
   check or audited theorem, a new `sorry` or lint suppression, fewer tests.
   `.github/CODEOWNERS` lists the files that define the checks.
+* `Marshal.dump` and `Marshal.load` (format 4.8) for values that carry no user
+  code: the immediates, `String`, `Array`, `Hash`, `Range` and plain objects of
+  the program's classes, byte for byte with CRuby. `String#to_f` rounds once,
+  as `strtod` does.
 
 ## 0.01
 

@@ -11,6 +11,52 @@ namespace RubyCore
 
 namespace Builtins
 
+/-- Does CRuby marshal an instance of `k` as a plain object (`T_OBJECT`, the
+    `o` record), with nothing in the model standing in for native data? True
+    when every class from `k` up to `Object` is a named class the program
+    defined. A class the prelude or a modeled library defined (`libraryNamespace`)
+    may be native data in CRuby (`Encoding`, `Struct`, an exception), or a
+    library class whose instance variables differ from the real library's, so
+    it answers no. `fuel` bounds the walk by the heap size. -/
+def marshalPlainClass (h : Heap) : Nat → ObjId → Bool
+  | 0, _ => false
+  | fuel + 1, k =>
+    if k == Boot.objectId then true
+    else match h.classPayload? k with
+      | some cp =>
+        cp.libraryNamespace.isNone && !cp.isModule && cp.attached.isNone &&
+        cp.name != "" && cp.namePermanent &&
+        match cp.superclass with
+        | some s => marshalPlainClass h fuel s
+        | none => false
+      | none => false
+
+/-- What `Marshal.dump` may write for a value without dispatching a user
+    method: the immediates by name (`nil`, `true`, `false`, `integer`, `float`,
+    `symbol`), `object` for a plain instance of a program-defined class, `string`,
+    `array`, `hash` or `range` for an instance of exactly that core class (a
+    Hash only without a default). Any value with a singleton class, a subclass
+    of a core class, or other native data has no answer, and the prelude
+    declines it. -/
+def marshalKind (h : Heap) : Value → Option String
+  | .ref o =>
+    let obj := h.get o
+    if obj.eigen.isSome then none else
+    match obj.payload with
+    | .none => if marshalPlainClass h h.objs.size obj.klass then some "object" else none
+    | .str _ => if obj.klass == Boot.stringId then some "string" else none
+    | .arr _ => if obj.klass == Boot.arrayId then some "array" else none
+    -- A default (value or proc) is a `}` record or a TypeError, not a `{` one.
+    | .hsh _ => if obj.klass == Boot.hashId && obj.hashDflt.isNone then some "hash" else none
+    | .range _ _ _ => if obj.klass == Boot.rangeId then some "range" else none
+    | _ => none
+  | .nil => some "nil"
+  | .bool true => some "true"
+  | .bool false => some "false"
+  | .int _ => some "integer"
+  | .flt _ => some "float"
+  | .sym _ => some "symbol"
+
 /-- BasicObject / Object core, Kernel I/O, and the nil / boolean rules. -/
 def runObjects (bid : String) (recv : Value) (args : List Value) (m : Machine) : BRes :=
   let h := m.heap
@@ -168,6 +214,27 @@ def runObjects (bid : String) (recv : Value) (args : List Value) (m : Machine) :
     match lookup h recv "inspect" with
     | some (owner, _) => .ok (.bool (owner == Boot.objectId)) m
     | none => .ok (.bool true) m
+  | "Object#__program_defines?" =>
+    -- As `__user_defines?`, but counting only the **program's** definitions
+    -- (`programOverridden`). `Marshal` uses the prelude's own reflection
+    -- methods and must decline exactly when the program has replaced one of
+    -- them, which CRuby's marshal.c would not have called.
+    binArg m args fun a =>
+      match a with
+      | .sym n => .ok (.bool (programOverridden h [n] (classOf h recv))) m
+      | _ => .unsupported "__program_defines? of a non-Symbol"
+  | "Object#__marshal_kind" =>
+    -- The value is the argument, not the receiver, so a `BasicObject` instance
+    -- (which has no `Object` methods to call) is still classified.
+    binArg m args fun a =>
+      .ok (match marshalKind h a with | some k => .sym k | none => .nil) m
+  | "Object#__marshal_plain_class?" =>
+    -- `Marshal.load` asks before allocating: an `o` record names a class, and
+    -- only a plain program-defined class is rebuilt without its own allocator.
+    binArg m args fun a =>
+      match a with
+      | .ref k => .ok (.bool (marshalPlainClass h h.objs.size k)) m
+      | _ => .ok (.bool false) m
   | "Object#__coerce_failed" =>
     -- The two messages the coerce protocol's prelude twins raise. They are
     -- primitives for one reason: `coerceDesc`'s rule for naming an operand (a
