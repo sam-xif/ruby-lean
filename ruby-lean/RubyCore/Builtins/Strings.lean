@@ -89,9 +89,40 @@ def parseIntPrefix (str : String) (radix : Nat) : Int :=
   let n : Int := digits.foldl (fun acc c => acc * (base : Int) + (radixDigit c : Int)) 0
   if neg then -n else n
 
+/-- The double nearest `m · 10^e`, ties to even: `strtod`'s answer, computed
+    exactly. The quotient is formed over natural numbers, scaled so that the
+    integer part is a 53-bit significand (or fewer bits at the subnormal
+    floor), and rounded once — so no intermediate step rounds. A decimal
+    magnitude above 10^310 is beyond the largest double and answers infinity;
+    one below 10^-330 is below half the smallest subnormal and answers zero. -/
+def decimalToFloat (m : Nat) (e : Int) : Float :=
+  if m == 0 then 0.0 else
+  let mag : Int := ((Nat.toDigits 10 m).length : Int) + e
+  if mag > 310 then (1.0 / 0.0 : Float)
+  else if mag < -330 then 0.0
+  else
+  let num : Nat := if e ≥ 0 then m * 10 ^ e.toNat else m
+  let den : Nat := if e ≥ 0 then 1 else 10 ^ (-e).toNat
+  -- Pick the binary exponent `k` so that `num / (den · 2^k)` is in [2^52, 2^53).
+  let k0 : Int := (num.log2 : Int) - (den.log2 : Int) - 52
+  let quot (k : Int) : Nat × Nat × Nat :=
+    let n := if k ≥ 0 then num else num * 2 ^ (-k).toNat
+    let d := if k ≥ 0 then den * 2 ^ k.toNat else den
+    (n / d, n % d, d)
+  let k := if (quot k0).1 ≥ 2 ^ 53 then k0 + 1
+    else if (quot k0).1 < 2 ^ 52 then k0 - 1 else k0
+  let k := if k < -1074 then -1074 else k
+  let (q, r, d) := quot k
+  let q := if 2 * r > d || (2 * r == d && q % 2 == 1) then q + 1 else q
+  let (q, k) := if q == 2 ^ 53 then (2 ^ 52, k + 1) else (q, k)
+  if k + 52 > 1023 then (1.0 / 0.0 : Float)
+  else Float.scaleB (Float.ofNat q) k
+
 /-- `String#to_f`'s lenient prefix parse: whitespace, sign, digits with `_`
     separators, an optional fraction, an optional exponent; stop at the first
-    character that does not fit, and answer `0.0` on no match at all [V]. -/
+    character that does not fit, and answer `0.0` on no match at all [V]. The
+    digits and the exponent are kept exact and rounded once, by
+    `decimalToFloat`, as `strtod` does. -/
 def parseFloatPrefix (str : String) : Float :=
   let cs := str.toList.dropWhile rbIsSpace
   let (neg, cs) := match cs with
@@ -111,20 +142,18 @@ def parseFloatPrefix (str : String) : Float :=
   let (intPart, rest) := digits [] cs
   let toNatOf : List Char → Nat := fun ds =>
     ds.foldl (fun a c => a * 10 + (c.toNat - '0'.toNat)) 0
-  let whole := Float.ofNat (toNatOf intPart)
-  let (frac, noFrac, rest) := match rest with
+  let (fracPart, noFrac, rest) := match rest with
     | '.' :: r =>
       let (fs, r') := digits [] r
-      if fs.isEmpty then (0.0, true, '.' :: r)
-      else (Float.ofNat (toNatOf fs) / Float.ofNat (10 ^ fs.length), false, r')
-    | r => (0.0, true, r)
+      if fs.isEmpty then ([], true, '.' :: r)
+      else (fs, false, r')
+    | r => ([], true, r)
   -- An **empty integer part is not a failure** when there is a fraction: `strtod`
   -- accepts a leading dot, so `".5".to_f` is 0.5 and `"-.5".to_f` is -0.5 [V].
   -- Bailing on `intPart.isEmpty` alone answered 0.0 for both, and made
   -- `Float(".5")` — which validates the grammar itself and then defers here —
   -- answer 0.0 too. Only "no digits anywhere" is the no-match case.
   if intPart.isEmpty && noFrac then 0.0 else
-  let mant := whole + frac
   let expo : Int := match rest with
     | e :: r =>
       if e == 'e' || e == 'E' then
@@ -136,10 +165,7 @@ def parseFloatPrefix (str : String) : Float :=
         if es.isEmpty then 0 else (if esign then -(toNatOf es : Int) else (toNatOf es : Int))
       else 0
     | [] => 0
-  let scaled :=
-    if expo == 0 then mant
-    else if expo > 0 then mant * Float.ofNat (10 ^ expo.toNat)
-    else mant / Float.ofNat (10 ^ (-expo).toNat)
+  let scaled := decimalToFloat (toNatOf (intPart ++ fracPart)) (expo - (fracPart.length : Int))
   if neg then -scaled else scaled
 
 /-- String, Symbol and Proc rules. -/

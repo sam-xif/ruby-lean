@@ -1,0 +1,10 @@
+{
+  "status": "fixed",
+  "filed_by": "hand-filed with the Marshal core (M3), not campaign output",
+  "arm": "hand",
+  "case_id": "string-to-f-rounding",
+  "observed_then": "disagree",
+  "diff_then": "stdout: \"1.0000000000000003e-10\".to_f printed 1.0000000000000002e-10 (and \"1.0000000000000002e-13\" one unit off) where CRuby's strtod rounds once",
+  "note": "String#to_f rounded the integer part, the fraction and the exponent scaling separately, so some inputs came back one unit in the last place off. It now keeps the digits and the exponent exact and rounds once to the nearest double, ties to even (decimalToFloat). Cases cover subnormals and the boundary below the smallest one, the largest double, halfway integers past 2**53, long digit strings and the lenient prefix rules. Found by Marshal.load of dumped Floats. Exact program agrees with CRuby 4.0.5.",
+  "fixed_in": "decimalToFloat: String#to_f rounds once"
+}
