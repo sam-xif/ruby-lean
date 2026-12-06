@@ -54,6 +54,15 @@ practical subset of patterns; `Enumerable` and `Comparable`; internal and
 external `Enumerator`s; `Struct`; the standard exception hierarchy; seeded
 `Random`; `dup`, `clone` and `freeze`.
 
+**`Marshal`.** `Marshal.dump` and `Marshal.load` in format 4.8, byte for byte,
+for `nil`, `true`, `false`, `Integer`, `Float`, `Symbol`, `String`, `Array`,
+`Hash`, `Range` and instances of the program's own classes, with shared and
+cyclic structure. Declined: the user hooks (`marshal_dump`/`marshal_load`,
+`_dump`/`_load`); an ASCII-only String that is not ASCII-8BIT, because CRuby
+records whether it is UTF-8 or US-ASCII and the model does not track that; a
+Hash with a default; a value with a singleton class, a subclass of a core class
+or a library class; and a Hash key whose class defines `hash` or `eql?`.
+
 **Libraries on `require`.** Partial models of `json`, `uri`, `forwardable` and
 `pathname`, and a model of `sorbet-runtime`.
 

@@ -1,0 +1,10 @@
+{
+  "status": "fixed",
+  "filed_by": "hand-filed with the Marshal core (M3), not campaign output",
+  "arm": "hand",
+  "case_id": "marshal-float-digits",
+  "observed_then": "sut_unsupported",
+  "diff_then": "Marshal was a bare CRuby constant name: every use gated",
+  "note": "Pins marshal.c's w_float layout (shortest digits, plain or with an exponent by the decpt rule) over powers of ten, repeating fractions, extremes and pseudo-random Floats, and that each loads back to the same Float. Loading depends on String#to_f being correctly rounded; see string-to-f-rounding. Exact program agrees with CRuby 4.0.5.",
+  "fixed_in": "Marshal core in the prelude; String#to_f rounds once"
+}
