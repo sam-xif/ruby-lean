@@ -1,0 +1,9 @@
+{
+  "status": "open",
+  "filed_by": "hand-filed with the decline of Hash keys whose hash or eql? is written in Ruby",
+  "arm": "hand",
+  "observed_then": "disagree",
+  "case_id": "hash-key-struct",
+  "diff_then": "stdout: model 'nil\\n2'; CRuby '2\\n1'",
+  "note": "Same defect as hash-key-ruby-hash, through the prelude: Struct's eql? is defined in Ruby and valueEql never consulted it. The SUT now declines (gated), so the case is `open` until Hash keys dispatch."
+}

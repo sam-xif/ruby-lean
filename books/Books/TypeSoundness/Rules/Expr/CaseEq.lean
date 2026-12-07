@@ -62,7 +62,7 @@ theorem caseEq_run (m : Machine) (v : Value) (k : ObjId)
 theorem caseEq_deferTwin (h : Heap) (k : ObjId) (v : Value) :
     Builtins.deferTwin? h "Module#===" (.ref k) [v] = none := by
   simp [Builtins.deferTwin?, Builtins.reprDefer?, Builtins.coerceDefer?,
-    Builtins.toAryDefer?, Builtins.strCmpDefer?, Builtins.strCmpTwin?, Builtins.coerceTwin?]
+    Builtins.toAryDefer?, Builtins.strCmpDefer?, Builtins.strCmpTwin?, Builtins.keyHashDefer?, Builtins.coerceTwin?]
 
 theorem invoke_caseEq_plain (m : Machine) (o : ObjId) (site : SendSite) (args : List Value) :
     Interp.invoke m (.ref o) site "===" args none [] =

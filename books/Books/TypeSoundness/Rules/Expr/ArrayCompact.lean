@@ -79,7 +79,7 @@ theorem array_compact_step {κ : Ctx} {I : Ty} {site : SendSite} {Γ : Env} {m :
   rw [array_filter_invoke (bid := "Array#compact") hm hp (by simp [primitiveMethods]) rfl hfree
     rfl rfl rfl (by decide +kernel) (by
       simp [Builtins.deferTwin?, Builtins.reprDefer?, Builtins.coerceDefer?,
-        Builtins.toAryDefer?, Builtins.strCmpDefer?, Builtins.strCmpTwin?])]
+        Builtins.toAryDefer?, Builtins.strCmpDefer?, Builtins.strCmpTwin?, Builtins.keyHashDefer?])]
   have hr : Builtins.run "Array#compact" (.ref o) [] m =
       Builtins.runCollections "Array#compact" (.ref o) [] m := by
     simp only [Builtins.run, List.any_cons, List.any_nil, Builtins.unrepresentableByteStr,
@@ -110,7 +110,7 @@ theorem array_uniq_step {κ : Ctx} {I : Ty} {site : SendSite} {Γ : Env} {m : Ma
   rw [array_filter_invoke (bid := "Array#uniq") hm hp (by simp [primitiveMethods]) rfl hfree
     rfl rfl rfl (by decide +kernel) (by
       simp [Builtins.deferTwin?, Builtins.reprDefer?, Builtins.coerceDefer?,
-        Builtins.toAryDefer?, Builtins.strCmpDefer?, Builtins.strCmpTwin?])]
+        Builtins.toAryDefer?, Builtins.strCmpDefer?, Builtins.strCmpTwin?, Builtins.keyHashDefer?])]
   have hfold : ∀ (l : List Value) (acc : Array Value), (∀ x ∈ acc, denM τ m x) →
       (∀ x ∈ l, denM τ m x) → ∀ x ∈ l.foldl (fun acc x =>
         if acc.any (valueEql m.heap x ·) then acc else acc.push x) acc, denM τ m x := by
@@ -143,7 +143,9 @@ theorem array_uniq_step {κ : Ctx} {I : Ty} {site : SendSite} {Γ : Env} {m : Ma
       Bool.false_or, Bool.false_eq_true, ↓reduceIte]
     change StepSpec m Γ _ (builtinStep (Builtins.runCollections "Array#uniq" (.ref o) [] m)) κ I
     unfold Builtins.runCollections
-    simp only [Builtins.arrPayload?, hp]
+    simp only [Builtins.keyGate, Builtins.arrPayload?, hp]
+    split
+    · trivial
     apply stepSpec_allocArr hm hk
     simpa only [Array.foldl_toList] using hys
 

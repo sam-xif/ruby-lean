@@ -34,7 +34,7 @@ theorem invoke_array_each {κ : Ctx} {Γ : Env} {I : Ty} {m : Machine}
   simp [Interp.nativeIteratorBid, Interp.nativeDupBid, Interp.nativeCloneBid, Interp.requireBid,
     Interp.enumBid, Interp.procCallBid, Interp.arrayMapBid, Interp.callNativeIterator,
     Interp.tryIterator, hb, hx, Builtins.deferTwin?, Builtins.reprDefer?, Builtins.coerceDefer?,
-    Builtins.toAryDefer?, Builtins.strCmpDefer?, Builtins.strCmpTwin?]
+    Builtins.toAryDefer?, Builtins.strCmpDefer?, Builtins.strCmpTwin?, Builtins.keyHashDefer?]
   have h1 : ("Array#each".splitOn "#").getLast?.getD "" = "each" := by
     rw [array_each_selector]; rfl
   have h2 : "Array#each" ∉ Builtins.dupBids := by decide

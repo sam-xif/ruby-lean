@@ -80,7 +80,7 @@ def IsAFacts (κ : Ctx) (m : Machine) (cn : String) (k : ObjId) (τ : Ty) (v : V
 theorem isA_deferTwin (h : Heap) (v : Value) (k : ObjId) :
     Builtins.deferTwin? h "Object#is_a?" v [.ref k] = none := by
   simp [Builtins.deferTwin?, Builtins.reprDefer?, Builtins.coerceDefer?,
-    Builtins.toAryDefer?, Builtins.strCmpDefer?, Builtins.strCmpTwin?, Builtins.coerceTwin?]
+    Builtins.toAryDefer?, Builtins.strCmpDefer?, Builtins.strCmpTwin?, Builtins.keyHashDefer?, Builtins.coerceTwin?]
 
 /-- A scalar builtin leaf: the value has exactly its builtin class. -/
 theorem builtin_leaf_facts {κ : Ctx} {Γ : Env} {I : Ty} {m : Machine} {τ : Ty} {v : Value}

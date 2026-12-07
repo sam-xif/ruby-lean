@@ -18,7 +18,7 @@ theorem strEmpty_step {κ : Ctx} {I : Ty} {site : SendSite} {Γ : Env} {m : Mach
       (by intro k hk; cases hk; exact ⟨s, hs⟩)
       (by first | rfl | simp [Builtins.deferTwin?, Builtins.reprDefer?, Builtins.coerceDefer?,
         nativeReal, rationalPayload?, complexPayload?, Builtins.toAryDefer?,
-        Builtins.strCmpDefer?, Builtins.strCmpTwin?, hs]) (by rfl) hfree]
+        Builtins.strCmpDefer?, Builtins.strCmpTwin?, Builtins.keyHashDefer?, hs]) (by rfl) hfree]
     have he : Builtins.runObjects "String#empty?" (.ref o) [] m = .ok (.bool s.isEmpty) m := by
       change Builtins.runStrings "String#empty?" (.ref o) [] m = _
       simp [Builtins.runStrings, Builtins.strPayload?, hs, Builtins.okStrFrom]
@@ -38,7 +38,7 @@ theorem strUpcase_step {κ : Ctx} {I : Ty} {site : SendSite} {Γ : Env} {m : Mac
       (by intro k hk; cases hk; exact ⟨s, hs⟩)
       (by first | rfl | simp [Builtins.deferTwin?, Builtins.reprDefer?, Builtins.coerceDefer?,
         nativeReal, rationalPayload?, complexPayload?, Builtins.toAryDefer?,
-        Builtins.strCmpDefer?, Builtins.strCmpTwin?, hs]) (by rfl) hfree]
+        Builtins.strCmpDefer?, Builtins.strCmpTwin?, Builtins.keyHashDefer?, hs]) (by rfl) hfree]
     have he : Builtins.runObjects "String#upcase" (.ref o) [] m = Builtins.okStrEnc m (Builtins.isBinaryStr m.heap (.ref o)) s.toUpper := by
       change Builtins.runStrings "String#upcase" (.ref o) [] m = _
       simp [Builtins.runStrings, Builtins.strPayload?, hs, Builtins.okStrFrom]
@@ -58,7 +58,7 @@ theorem strReverse_step {κ : Ctx} {I : Ty} {site : SendSite} {Γ : Env} {m : Ma
       (by intro k hk; cases hk; exact ⟨s, hs⟩)
       (by first | rfl | simp [Builtins.deferTwin?, Builtins.reprDefer?, Builtins.coerceDefer?,
         nativeReal, rationalPayload?, complexPayload?, Builtins.toAryDefer?,
-        Builtins.strCmpDefer?, Builtins.strCmpTwin?, hs]) (by rfl) hfree]
+        Builtins.strCmpDefer?, Builtins.strCmpTwin?, Builtins.keyHashDefer?, hs]) (by rfl) hfree]
     have he : Builtins.runObjects "String#reverse" (.ref o) [] m = Builtins.okStrEnc m (Builtins.isBinaryStr m.heap (.ref o)) (String.ofList s.toList.reverse) := by
       change Builtins.runStrings "String#reverse" (.ref o) [] m = _
       simp [Builtins.runStrings, Builtins.strPayload?, hs, Builtins.okStrFrom]
@@ -79,7 +79,7 @@ theorem strEndWith_step {κ : Ctx} {I : Ty} {site : SendSite} {Γ : Env} {m : Ma
     (by intro k hk; cases hk; exact ⟨s, hs⟩)
     (by simp [Builtins.deferTwin?, Builtins.reprDefer?, Builtins.coerceDefer?,
       nativeReal, rationalPayload?, complexPayload?, Builtins.toAryDefer?,
-      Builtins.strCmpDefer?, Builtins.strCmpTwin?, hs, ht]) (by rfl) hfree]
+      Builtins.strCmpDefer?, Builtins.strCmpTwin?, Builtins.keyHashDefer?, hs, ht]) (by rfl) hfree]
   have he : Builtins.runObjects "String#end_with?" (.ref o) [.ref p] m =
       .ok (.bool (s.endsWith t)) m := by
     change Builtins.runStrings "String#end_with?" (.ref o) [.ref p] m = _
@@ -162,7 +162,7 @@ theorem strDowncase_step {κ : Ctx} {I : Ty} {site : SendSite} {Γ : Env} {m : M
       (by intro k hk; cases hk; exact ⟨s, hs⟩)
       (by first | rfl | simp [Builtins.deferTwin?, Builtins.reprDefer?, Builtins.coerceDefer?,
         nativeReal, rationalPayload?, complexPayload?, Builtins.toAryDefer?,
-        Builtins.strCmpDefer?, Builtins.strCmpTwin?, hs]) (by rfl) hfree]
+        Builtins.strCmpDefer?, Builtins.strCmpTwin?, Builtins.keyHashDefer?, hs]) (by rfl) hfree]
     have he : Builtins.runObjects "String#downcase" (.ref o) [] m = Builtins.okStrEnc m (Builtins.isBinaryStr m.heap (.ref o)) s.toLower := by
       change Builtins.runStrings "String#downcase" (.ref o) [] m = _
       simp [Builtins.runStrings, Builtins.strPayload?, hs, Builtins.okStrFrom]
@@ -182,7 +182,7 @@ theorem strStrip_step {κ : Ctx} {I : Ty} {site : SendSite} {Γ : Env} {m : Mach
       (by intro k hk; cases hk; exact ⟨s, hs⟩)
       (by first | rfl | simp [Builtins.deferTwin?, Builtins.reprDefer?, Builtins.coerceDefer?,
         nativeReal, rationalPayload?, complexPayload?, Builtins.toAryDefer?,
-        Builtins.strCmpDefer?, Builtins.strCmpTwin?, hs]) (by rfl) hfree]
+        Builtins.strCmpDefer?, Builtins.strCmpTwin?, Builtins.keyHashDefer?, hs]) (by rfl) hfree]
     have he : Builtins.runObjects "String#strip" (.ref o) [] m = Builtins.okStrEnc m (Builtins.isBinaryStr m.heap (.ref o)) (Builtins.stripEnds s) := by
       change Builtins.runStrings "String#strip" (.ref o) [] m = _
       simp [Builtins.runStrings, Builtins.strPayload?, hs, Builtins.okStrFrom]

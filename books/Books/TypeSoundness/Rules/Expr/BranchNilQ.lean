@@ -30,7 +30,7 @@ theorem scalar_nil_run (m : Machine) (v : Value) (hv : ∀ o, v ≠ .ref o)
 theorem nilQ_deferTwin (h : Heap) (v : Value) :
     Builtins.deferTwin? h "Object#nil?" v [] = none := by
   simp [Builtins.deferTwin?, Builtins.reprDefer?, Builtins.coerceDefer?,
-    Builtins.toAryDefer?, Builtins.strCmpDefer?, Builtins.strCmpTwin?, Builtins.coerceTwin?]
+    Builtins.toAryDefer?, Builtins.strCmpDefer?, Builtins.strCmpTwin?, Builtins.keyHashDefer?, Builtins.coerceTwin?]
 
 theorem invoke_nilQ_plain (m : Machine) (o : ObjId) (site : SendSite) (args : List Value) :
     Interp.invoke m (.ref o) site "nil?" args none [] =

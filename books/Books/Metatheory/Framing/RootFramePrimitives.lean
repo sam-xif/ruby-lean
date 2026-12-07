@@ -52,6 +52,9 @@ theorem pushRootK_kont (K : List Kont) (m : Machine) :
 @[simp, rootFrameLem] theorem pushRootK_numericLiterals (K : List Kont) (m : Machine) :
     (pushRootK K m).numericLiterals = m.numericLiterals := rfl
 
+@[simp, rootFrameLem] theorem pushRootK_keyHashes (K : List Kont) (m : Machine) :
+    (pushRootK K m).keyHashes = m.keyHashes := rfl
+
 @[simp, rootFrameLem] theorem pushRootK_missingReason (K : List Kont) (m : Machine) :
     (pushRootK K m).missingReason = m.missingReason := rfl
 
@@ -959,7 +962,7 @@ set_option maxRecDepth 400000 in
     runCollections bid recv args (pushRootK K m) = bRootPush K (runCollections bid recv args m) := by
   rw [runCollections.eq_def, runCollections.eq_def]
   have hh := hashIterationActive_rootFrame K hLock
-  simp only [rootFrameLem, hh]
+  simp only [rootFrameLem, hh, keyGate]
   root_arms
   all_goals root_hof
   all_goals (repeat' first

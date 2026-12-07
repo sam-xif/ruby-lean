@@ -39,7 +39,9 @@ def invoke (m : Machine) (recv : Value) (implicit : SendSite) (mname : String)
       -- `val`/absent default falls to the normal builtin dispatch.
       match mname, args, (m.heap.get o).hashDflt with
       | "[]", [key], some (.prc bo) =>
-        if xs.any (fun (k, _) => valueEql m.heap k key) then
+        if Builtins.keyRunsRuby m.heap 100 key then
+          .unsupported "Hash#[] would call a hash or eql? written in Ruby on a key"
+        else if xs.any (fun (k, _) => valueEql m.heap k key) then
           invokeDispatch m recv implicit mname args blk kw
         else
           match (m.heap.get bo).payload with

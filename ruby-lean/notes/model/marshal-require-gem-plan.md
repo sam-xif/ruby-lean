@@ -201,8 +201,9 @@ How it is built:
 - **Declined:** the user hooks and their `U`/`u` records; an ASCII-only String
   that is not ASCII-8BIT (`E` true or false depends on UTF-8 versus US-ASCII,
   which the model does not track); a Hash with a default; Structs, exceptions,
-  classes, modules, subclasses of core classes, singletons; a restored Hash key
-  whose class defines `hash` or `eql?` (see M4).
+  classes, modules, subclasses of core classes, singletons. A restored Hash key
+  whose `eql?` is written in Ruby declines, as it does everywhere; one whose
+  `hash` alone is written in Ruby is dispatched (see M4).
 - **Found on the way:** `String#to_f` rounded in several steps and was one unit
   in the last place off for some inputs; it now rounds once (`decimalToFloat`).
 
@@ -227,11 +228,22 @@ The four hooks, each an ordinary dispatch during `load`:
   which **calls `#hash` and `#eql?`** on that key object. This is the chain's
   trigger and the post's core point: it is core-language behaviour, not a
   removable override. `load` already performs the ordinary insert
-  (`Hash#[]=`). **But the model's Hash does not dispatch a program's `#hash` or
-  `#eql?` at all**: `{ k => 1 }[k2]` with a user-defined `hash`/`eql?` answers
-  `nil` and never calls them, a wrong answer outside Marshal too. M3 declines
-  such a key on load. M4 starts by making `Hash` dispatch `#hash`/`#eql?` on
-  user keys (or decline them everywhere), then lifts that decline.
+  (`Hash#[]=`). **The model dispatches `#hash` for one kind of key**: a plain
+  object whose `hash` is written in Ruby and whose `eql?` is `Object`'s
+  (`Builtins.rubyHashKey`). Prelude twins (`Hash#__hash_aref` and the rest)
+  call `hash` as often as CRuby does, and `Marshal.load` inserts such a key
+  with `Hash#__hash_store`, as `r_object` calls `rb_hash_aset`. The key is
+  matched by identity, which agrees with CRuby while its `hash` answers one
+  Integer; a second, different answer declines. Everything else that would run
+  Ruby code declines (`Builtins.keyRunsRuby`): a key with a Ruby `eql?`, whose
+  calls depend on the table's one-byte hints and per-process Integer and String
+  hash seeds; a ninth key, which may make a small table hash every stored key
+  again; and the prelude's own Hash methods, whose CRuby counterparts are C.
+  That covers a chain whose trigger is a restored key's `hash`. A trigger in
+  `eql?` needs CRuby's table modeled: up to eight entries compare the low byte
+  of the hash before calling the probe's `eql?`, and the ninth entry calls
+  `hash` again on every stored key. The regression cases `hash-key-ruby-hash`
+  and `hash-key-struct` stay `open` until then.
 
 Because every hook is ordinary dispatch, an assembled chain is just a sequence
 of sends triggered by one `Marshal.load`. The model does not need to know it is

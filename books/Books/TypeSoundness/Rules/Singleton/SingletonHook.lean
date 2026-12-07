@@ -44,7 +44,7 @@ theorem invoke_native_singleton_added {m : Machine} {k owner : ObjId} {cp : Clas
     have ht : Builtins.deferTwin? m.heap "BasicObject#singleton_method_added" (.ref k) [.sym name] = none := by
       simp [Builtins.deferTwin?, Builtins.reprDefer?, Builtins.coerceDefer?,
         Builtins.toAryDefer?, Builtins.coerceTwin?, Builtins.strCmpDefer?,
-        Builtins.strCmpTwin?]
+        Builtins.strCmpTwin?, Builtins.keyHashDefer?, Builtins.rubyHashKey]
       repeat' split <;> simp_all
     have hmain : "BasicObject#singleton_method_added".startsWith "Main#" = false := by decide +kernel
     simp [hmain, Interp.nativeDupBid, Interp.nativeCloneBid, Interp.requireBid,

@@ -220,7 +220,7 @@ theorem default_new_run {κ : Ctx} {Γ : Env} {I J : Ty} {m : Machine} {k : ObjI
     rcases invokeDispatch_builtin_or (m := n1) (site := .reflective) (bid := "BasicObject#initialize") (args := [])
       (hlk.trans hl) hinit.1 hinit.2 (by simp [Interp.visError?])
       (by simp [Builtins.deferTwin?, Builtins.reprDefer?, Builtins.coerceDefer?, Builtins.toAryDefer?,
-        Builtins.strCmpDefer?, Builtins.strCmpTwin?, Builtins.num?]) rfl with ⟨msg, h⟩ | h
+        Builtins.strCmpDefer?, Builtins.strCmpTwin?, Builtins.keyHashDefer?, Builtins.num?]) rfl with ⟨msg, h⟩ | h
     · exact RunSpec.unsupported rfl (hs1.trans h)
     · rw [basic_initialize_run n1 s (by rw [hget])] at h
       apply RunSpec.step rfl (hs1.trans h)
