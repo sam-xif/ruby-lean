@@ -681,4 +681,18 @@ def FirstOrder : Ty → Bool
   | .ivarCons _ σ rest => FirstOrder σ && FirstOrder rest
   | _ => true
 
+/-- **A Hash key type whose values never run a `hash` written in Ruby.** `Hash#[]`, `key?`
+    and `fetch` hash their key. For an object whose `hash` the program defines, CRuby runs that
+    method, and so does the model, through prelude code no rule here types. The rows that look a
+    key up require this of the key's type: immediates, Strings, Arrays and Hashes (none of them a
+    plain object), `never` (the key type of `{}`), and nilable versions and unions of these. A key whose type is any other class
+    (`.cls`, `.inst`) is refused; a rule for keys with a custom `hash` would be a separate row
+    with its own justification. -/
+def PlainHashKey : Ty → Bool
+  | .int | .float | .bool | .nilT | .sym | .never => true
+  | .cls "String" | .arrayOf _ | .hashOf _ _ => true
+  | .nilable τ => PlainHashKey τ
+  | .union σ τ => PlainHashKey σ && PlainHashKey τ
+  | _ => false
+
 end Checker

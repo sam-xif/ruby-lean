@@ -22,9 +22,58 @@ theorem hash_payload {m : Machine} {v : Value} {σ τ : Ty} (hd : denM (.hashOf 
     | _ => simp [hshEntries?, hp] at hx
   | _ => simp [hshEntries?] at hx
 
+/-- A value of a `PlainHashKey` type is never a key whose `hash` the model dispatches: it is an
+    immediate, an Array, a Hash, or an instance of `String` or a subclass of it, none of which
+    `rubyHashKey` admits. -/
+theorem rubyHashKey_of_plain {κ : Ctx} {Γ : Env} {I : Ty} {m : Machine} (hm : StateOk κ Γ I m) :
+    ∀ {α : Ty} {v : Value}, PlainHashKey α = true → denM α m v →
+      Builtins.rubyHashKey m.heap v = false
+  | .int, v, _, hd => by cases v <;> simp_all [denM, isIntV, Builtins.rubyHashKey]
+  | .float, v, _, hd => by cases v <;> simp_all [denM, isFltV, Builtins.rubyHashKey]
+  | .bool, v, _, hd => by cases v <;> simp_all [denM, isBoolV, Builtins.rubyHashKey]
+  | .nilT, v, _, hd => by cases v <;> simp_all [denM, isNilV, Builtins.rubyHashKey]
+  | .sym, v, _, hd => by cases v <;> simp_all [denM, isSymV, Builtins.rubyHashKey]
+  | .cls n, v, hp, hd => by
+    have hn : n = "String" := by
+      unfold PlainHashKey at hp; split at hp <;> simp_all
+    subst hn
+    have ha : (ancestors m.heap (classOf m.heap v)).contains Boot.stringId = true := by
+      simpa only [denM, isAName, isA, hm.core.stringNamed] using hd
+    cases v <;> simp_all [Builtins.rubyHashKey]
+  | .arrayOf _, v, _, hd => by
+    rw [denM] at hd
+    obtain ⟨xs, hx, _⟩ := hd
+    cases v with
+    | ref o =>
+      cases hp : (m.heap.get o).payload <;> simp_all [arrElems?, Builtins.rubyHashKey]
+    | _ => simp [arrElems?] at hx
+  | .hashOf _ _, v, _, hd => by
+    rw [denM] at hd
+    obtain ⟨xs, hx, _⟩ := hd
+    cases v with
+    | ref o =>
+      cases hp : (m.heap.get o).payload <;> simp_all [hshEntries?, Builtins.rubyHashKey]
+    | _ => simp [hshEntries?] at hx
+  | .nilable τ, v, hp, hd => by
+    rw [denM] at hd
+    rcases hd with hn | hd
+    · cases v <;> simp_all [isNilV, Builtins.rubyHashKey]
+    · exact rubyHashKey_of_plain hm (by simpa [PlainHashKey] using hp) hd
+  | .union σ τ, v, hp, hd => by
+    simp only [PlainHashKey, Bool.and_eq_true] at hp
+    rw [denM] at hd
+    rcases hd with hd | hd
+    · exact rubyHashKey_of_plain hm hp.1 hd
+    · exact rubyHashKey_of_plain hm hp.2 hd
+  | .never, v, _, hd => by simp [denM] at hd
+  | .any, _, hp, _ | .clsOf _, _, hp, _
+  | .inst _ _, _, hp, _ | .sameAs _ _, _, hp, _
+  | .ivar0, _, hp, _ | .ivarCons .., _, hp, _ => by simp [PlainHashKey] at hp
+
 theorem hash_index_invoke {κ : Ctx} {I : Ty} {site : SendSite} {Γ : Env} {m : Machine} {o : ObjId}
     {xs : Array (Value × Value)} (hm : StateOk κ Γ I m)
-    (hp : (m.heap.get o).payload = .hsh xs) (key : Value) (hfree : nameFreeN κ "[]" = true := by rfl) :
+    (hp : (m.heap.get o).payload = .hsh xs) (key : Value)
+    (hrk : Builtins.rubyHashKey m.heap key = false) (hfree : nameFreeN κ "[]" = true := by rfl) :
     Interp.invoke m (.ref o) site "[]" [key] none [] =
       builtinStep (Builtins.run "Hash#[]" (.ref o) [key] m) := by
   obtain ⟨hc, hd⟩ := hm.hashPayload o xs hp
@@ -41,16 +90,17 @@ theorem hash_index_invoke {κ : Ctx} {I : Ty} {site : SendSite} {Γ : Env} {m : 
   apply invokeDispatch_builtin (owner := owner) (md := md) _ hb hu hv hpre _ (by
     simp [Builtins.deferTwin?, Builtins.reprDefer?, Builtins.coerceDefer?,
       nativeReal, rationalPayload?, complexPayload?,
-      Builtins.toAryDefer?, Builtins.strCmpDefer?, Builtins.strCmpTwin?, hp]) (by rfl)
+      Builtins.toAryDefer?, Builtins.strCmpDefer?, Builtins.strCmpTwin?, Builtins.keyHashDefer?, hrk, hp]) (by rfl)
   · rw [lookup_eq_methodOn, hc]; exact hl
   · simpa only [hc] using hs
 
 theorem hash_index_step {κ : Ctx} {I : Ty} {site : SendSite} {Γ : Env} {m : Machine} {recv : Value} {σ τ : Ty}
     (hm : StateOk κ Γ I m) (hk : m.kont = [])
-    (hd : denM (.hashOf σ τ) m recv) (key : Value) (hfree : nameFreeN κ "[]" = true := by rfl) :
+    (hd : denM (.hashOf σ τ) m recv) (key : Value) {α : Ty} (hpk : PlainHashKey α = true)
+    (hkd : denM α m key) (hfree : nameFreeN κ "[]" = true := by rfl) :
     StepSpec m Γ (.nilable τ) (Interp.invoke m recv site "[]" [key] none []) κ I := by
   obtain ⟨o, xs, rfl, hp, hx⟩ := hash_payload hd
-  rw [hash_index_invoke hm hp key hfree]
+  rw [hash_index_invoke hm hp key (rubyHashKey_of_plain hm hpk hkd) hfree]
   have hr : Builtins.unrepresentableByteStr m.heap (.ref o) = false := by
     simp [Builtins.unrepresentableByteStr, Builtins.strPayload?, hp]
   unfold Builtins.run
@@ -62,7 +112,9 @@ theorem hash_index_step {κ : Ctx} {I : Ty} {site : SendSite} {Γ : Env} {m : Ma
     · change StepSpec m Γ (.nilable τ)
         (builtinStep (Builtins.runCollections "Hash#[]" (.ref o) [key] m)) κ I
       unfold Builtins.runCollections
-      simp only [Builtins.binArg, hp]
+      simp only [Builtins.keyGate, Builtins.binArg, hp]
+      split
+      · trivial
       cases hf : xs.find? (fun p => valueEql m.heap p.1 key) with
       | some p =>
         obtain ⟨k, v⟩ := p

@@ -33,8 +33,11 @@ private def hashNext (m : Machine) (acc : List (Value × Value))
     (ps : List (RubyCore.Expr × RubyCore.Expr)) : StepResult :=
   match ps with
   | [] =>
-    let (v, m) := Builtins.allocHsh m acc.toArray
-    .next (Interp.withCtl m (.value v))
+    let (hv, m) := Builtins.allocHsh m acc.toArray
+    let keys := (acc.filter (fun (k, _) => Builtins.rubyHashKey m.heap k)).map (·.1)
+    if keys.isEmpty then .next (Interp.withCtl m (.value hv)) else
+    let (ka, m) := Builtins.allocArr m keys.toArray
+    Interp.invoke m hv .explicit "__hash_literal" [ka] none []
   | (k, v) :: rest => .next (Interp.withKont m (.eval k) (.hshKeyK acc v rest))
 
 private def hashPut (h : Heap) (acc : List (Value × Value)) (k v : Value) :=
@@ -72,7 +75,7 @@ private theorem hashPut_den {m : Machine} {σ τ : Ty} {acc : List (Value × Val
       subst p; exact ⟨hk, hv⟩
 
 private theorem hash_alloc {κ : Ctx} {I : Ty} {Γ : Env} {m : Machine} {σ τ : Ty}
-    (hm : StateOk κ Γ I m) (hk : m.kont = [])
+    (hm : StateOk κ Γ I m) (hk : m.kont = []) (hpk : PlainHashKey σ = true)
     (acc : List (Value × Value)) (hd : PairsDen m σ τ acc) :
     StepSpec m Γ (.hashOf σ τ) (hashNext m acc []) κ I := by
   let obj : Object := { klass := Boot.hashId, payload := .hsh acc.toArray }
@@ -93,20 +96,27 @@ private theorem hash_alloc {κ : Ctx} {I : Ty} {Γ : Env} {m : Machine} {σ τ :
   have h := RunSpec.answer (a := .val (.ref m.heap.objs.size))
     (show ResultOk m Γ (.hashOf σ τ) _ n κ I from
       ⟨Framed.of_ext he, hv, fun _ hv => by cases hv; exact hn⟩)
-  simpa only [StepSpec, hashNext, Builtins.allocHsh, Heap.alloc,
+  -- no key of a `PlainHashKey` type has its `hash` dispatched, so the literal is just built
+  have hkeys : ((acc.filter (fun (k, _) => Builtins.rubyHashKey n.heap k)).map (·.1)).isEmpty
+      = true := by
+    simp only [List.isEmpty_iff, List.map_eq_nil_iff, List.filter_eq_nil_iff]
+    intro p hp
+    simpa using rubyHashKey_of_plain hn hpk (denM_ext he (hd p hp).1)
+  simp only [n, obj, pushHeap] at hkeys
+  simpa only [StepSpec, hashNext, Builtins.allocHsh, Heap.alloc, hkeys, ↓reduceIte,
     n, obj, pushHeap, Interp.withCtl, deliverA, Answer.ctl, hk] using h
 
 private theorem hash_spec {κ κ' : Ctx} {Γ Γ' : Env} {I I' : Ty}
     {ps : List (Checker.Expr × Checker.Expr)}
     {ks vs : List Ty} (hs : SemPairsCtxA κ Γ I ps ks vs κ' Γ' I') {σ τ : Ty}
-    (hfk : FirstOrder σ = true) (hfv : FirstOrder τ = true)
+    (hfk : FirstOrder σ = true) (hfv : FirstOrder τ = true) (hpk : PlainHashKey σ = true)
     (htk : ∀ α ∈ ks, ∀ m v, denM α m v → denM σ m v)
     (htv : ∀ α ∈ vs, ∀ m v, denM α m v → denM τ m v)
     {m : Machine} (hm : StateOk κ Γ I m) (hk : m.kont = [])
     (acc : List (Value × Value)) (ha : PairsDen m σ τ acc) :
     StepSpec m Γ' (.hashOf σ τ) (hashNext m acc (toRubyPairs ps)) κ' I' := by
   induction hs generalizing m acc with
-  | nil => exact hash_alloc hm hk acc ha
+  | nil => exact hash_alloc hm hk hpk acc ha
   | @cons κ κk κv κ' Γ Γk Γv Γ' I Ik Iv I' α β k v ps ks vs hkey hval hs ih =>
     simp only [toRubyPairs, hashNext, StepSpec, Interp.withKont, hk]
     change RunSpec m (pushK [.hshKeyK acc (toRuby v) (toRubyPairs ps)] (evalFrom m k))
@@ -147,29 +157,38 @@ private theorem hash_spec {κ κ' : Ctx} {Γ Γ' : Env} {I I' : Ty}
             (if Builtins.complexEqualityImpure o.heap 100 key ||
                 acc.any (fun (k, _) => Builtins.complexEqualityImpure o.heap 100 k) then
               .unsupported "Hash literal with effectful Complex key comparison"
+             else if !Builtins.rubyHashKey o.heap key && Builtins.keyRunsRuby o.heap 100 key then
+              .unsupported "Hash literal with a key whose hash or eql? is written in Ruby"
+             else if Builtins.rubyHashKey o.heap key &&
+                acc.any (fun (k', _) => valueEql o.heap k' key) then
+              .unsupported "Hash literal naming a key whose hash is written in Ruby twice"
              else hashNext (deliverA (.val val) o []) (hashPut o.heap acc key val) (toRubyPairs ps)) κ' I'
           split
           · trivial
-          · exact hnext
+          split
+          · trivial
+          split
+          · trivial
+          exact hnext
         exact h.rebase (ho.1.trans (Framed_reCtl _ _ _))
 
 theorem SemSafeCtxA.hashLit {κ κ' : Ctx} {Γ Γ' : Env} {I I' : Ty}
     {ps : List (Checker.Expr × Checker.Expr)} {ks vs : List Ty}
     (hs : SemPairsCtxA κ Γ I ps ks vs κ' Γ' I') (hk : FirstOrder (elemTy ks) = true)
-    (hv : FirstOrder (elemTy vs) = true) :
+    (hv : FirstOrder (elemTy vs) = true) (hpk : PlainHashKey (elemTy ks) = true) :
     SemSafeCtxA κ Γ I (.hash ps) (.hashOf (elemTy ks) (elemTy vs)) κ' Γ' I' := by
   intro m hm
   apply RunSpec.rebase (middle := evalFrom m (.hash ps)) ?_ (Framed_reCtl _ _ [])
   apply RunSpec.of_stepSpec (by rfl)
-  have h := hash_spec (m := evalFrom m (.hash ps)) hs hk hv (fun _ ht _ _ hd => denM_elemTy ht hd)
+  have h := hash_spec (m := evalFrom m (.hash ps)) hs hk hv hpk (fun _ ht _ _ hd => denM_elemTy ht hd)
     (fun _ ht _ _ hd => denM_elemTy ht hd) (StateOk_reCtl hm _ []) rfl [] (by simp [PairsDen])
   exact h
 
 theorem SemA.hashLit {Γ Γ' : Env} {ps : List (Checker.Expr × Checker.Expr)} {ks vs : List Ty}
     (hs : SemPairsA Γ ps ks vs Γ') (hk : FirstOrder (elemTy ks) = true)
-    (hv : FirstOrder (elemTy vs) = true) :
+    (hv : FirstOrder (elemTy vs) = true) (hpk : PlainHashKey (elemTy ks) = true) :
     SemSafeA Γ (.hash ps) (.hashOf (elemTy ks) (elemTy vs)) Γ' :=
-  semSafeA_iff_context.mpr (SemSafeCtxA.hashLit hs.context hk hv)
+  semSafeA_iff_context.mpr (SemSafeCtxA.hashLit hs.context hk hv hpk)
 
 theorem SemA.DJudgePairs.nil {Γ : Env} : SemPairsA Γ [] [] [] Γ := .nil
 

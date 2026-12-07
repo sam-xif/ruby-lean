@@ -32,6 +32,9 @@
   does, in lookups, insertions, deletions, literals and `Marshal.load`. A key
   whose `eql?` is written in Ruby (a program's class, `Struct`, `Pathname`)
   declines; the model used to match such keys by identity.
+* The type checker accepts a Hash literal or lookup only when its key type is
+  built from immediates, `String`, `Array` and `Hash`, whose `hash` is the
+  built-in one.
 
 ## 0.01
 

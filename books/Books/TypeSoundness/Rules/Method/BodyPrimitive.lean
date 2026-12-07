@@ -15,15 +15,15 @@ private theorem primitive_receiver {σ τ : Ty} {name : String} {tys : List Ty}
   cases hp with
   | arrayIndex hfo => exact hfo
   | arrayLength hfo => exact hfo
-  | hashIndex hfo => exact hfo
-  | hashKey hfo => exact hfo
+  | hashIndex _ hfo => exact hfo
+  | hashKey _ hfo => exact hfo
   | arrayCompact hfo => exact hfo
   | arrayUniq hfo => exact hfo
   | arrayFirst hfo => exact hfo
   | arrayLast hfo => exact hfo
   | arrayEmpty hfo => exact hfo
-  | hashFetch hfo => exact hfo
-  | hashFetchDefault _ hfo => exact hfo
+  | hashFetch _ hfo => exact hfo
+  | hashFetchDefault _ _ hfo => exact hfo
   | _ => rfl
 
 private theorem recv_one {κ : Ctx} {Γ Γm Γm' : Env} {I σ α τ : Ty}

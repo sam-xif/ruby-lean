@@ -77,14 +77,14 @@ theorem context_collection_body {κ : Ctx} {I : Ty} : SemSafeCtxA κ [("x", .int
     SemSafeCtxA.arrayLit (tys := [.int, .int])
       (.cons (SemSafeCtxA.var rfl rfl) (.cons (SemSafeCtxA.var rfl rfl) .nil rfl) rfl) rfl
   exact SemSafeCtxA.hashLit (ks := [.sym]) (vs := [.arrayOf .int])
-    (.cons SemSafeCtxA.symLit ha .nil) rfl rfl
+    (.cons SemSafeCtxA.symLit ha .nil) rfl rfl rfl
 
 -- A key's outgoing local binding is available to the value, including outside ctx0.
 example {κ : Ctx} (hk : capStaleCtx "x" .int κ = false) : SemSafeCtxA κ [] .ivar0
     (.hash [(.vasgn .lvar "x" (.int 1), .var .lvar "x")])
     (.hashOf .int .int) κ [("x", .int)] .ivar0 :=
   SemSafeCtxA.hashLit (ks := [.int]) (vs := [.int])
-    (.cons (SemSafeCtxA.intLit.vasgn rfl rfl hk) (SemSafeCtxA.var rfl rfl) .nil) rfl rfl
+    (.cons (SemSafeCtxA.intLit.vasgn rfl rfl hk) (SemSafeCtxA.var rfl rfl) .nil) rfl rfl rfl
 
 example {κ : Ctx} {Γ : Env} {I : Ty} (hx : nameFreeN κ "x" = true)
     (hm : nameFreeN κ "method_missing" = true) (hs : κ.selfTy = none) :

@@ -10,7 +10,8 @@ open RubyCore Checker Checker.Soundness
 theorem hash_fetch_invoke {κ : Ctx} {I : Ty} {site : SendSite} {Γ : Env} {m : Machine} {o : ObjId}
     {xs : Array (Value × Value)} (hm : StateOk κ Γ I m)
     (hp : (m.heap.get o).payload = .hsh xs) {args : List Value} {a b : Value}
-    (hargs : args = [a] ∨ args = [a, b]) (hfree : nameFreeN κ "fetch" = true := by rfl) :
+    (hargs : args = [a] ∨ args = [a, b]) (hrk : Builtins.rubyHashKey m.heap a = false)
+    (hfree : nameFreeN κ "fetch" = true := by rfl) :
     Interp.invoke m (.ref o) site "fetch" args none [] =
       builtinStep (Builtins.run "Hash#fetch" (.ref o) args m) := by
   obtain ⟨hc, hd⟩ := hm.hashPayload o xs hp
@@ -26,17 +27,18 @@ theorem hash_fetch_invoke {κ : Ctx} {I : Ty} {site : SendSite} {Γ : Env} {m : 
     apply invokeDispatch_builtin (owner := owner) (md := md) _ hb hu hv hpre _ (by
       simp [Builtins.deferTwin?, Builtins.reprDefer?, Builtins.coerceDefer?, nativeReal,
         rationalPayload?, complexPayload?, Builtins.toAryDefer?, Builtins.strCmpDefer?,
-        Builtins.strCmpTwin?, hp]) (by rfl) <;>
+        Builtins.strCmpTwin?, Builtins.keyHashDefer?, hrk, hp]) (by rfl) <;>
     first
       | (rw [lookup_eq_methodOn, hc]; exact hl)
       | simpa only [hc] using hs
 
 theorem hash_fetch_step {κ : Ctx} {I : Ty} {site : SendSite} {Γ : Env} {m : Machine} {recv : Value}
     {σ τ : Ty} (hm : StateOk κ Γ I m) (hk : m.kont = [])
-    (hd : denM (.hashOf σ τ) m recv) (key : Value) (hfree : nameFreeN κ "fetch" = true := by rfl) :
+    (hd : denM (.hashOf σ τ) m recv) (key : Value) {α : Ty} (hpk : PlainHashKey α = true)
+    (hkd : denM α m key) (hfree : nameFreeN κ "fetch" = true := by rfl) :
     StepSpec m Γ τ (Interp.invoke m recv site "fetch" [key] none []) κ I := by
   obtain ⟨o, xs, rfl, hp, hx⟩ := hash_payload hd
-  rw [hash_fetch_invoke hm hp (b := key) (Or.inl rfl) hfree]
+  rw [hash_fetch_invoke hm hp (b := key) (Or.inl rfl) (rubyHashKey_of_plain hm hpk hkd) hfree]
   have hr : Builtins.unrepresentableByteStr m.heap (.ref o) = false := by
     simp [Builtins.unrepresentableByteStr, Builtins.strPayload?, hp]
   unfold Builtins.run
@@ -48,7 +50,9 @@ theorem hash_fetch_step {κ : Ctx} {I : Ty} {site : SendSite} {Γ : Env} {m : Ma
     · change StepSpec m Γ τ
         (builtinStep (Builtins.runCollections "Hash#fetch" (.ref o) [key] m)) κ I
       unfold Builtins.runCollections
-      simp only [Builtins.hshPayload?, hp]
+      simp only [Builtins.keyGate, Builtins.hshPayload?, hp]
+      split
+      · trivial
       cases hf : xs.find? (fun p => valueEql m.heap p.1 key) with
       | some p => exact stepSpec_value hm hk (hx _ (Array.mem_of_find?_eq_some hf)).2
       | none =>
@@ -58,11 +62,12 @@ theorem hash_fetch_step {κ : Ctx} {I : Ty} {site : SendSite} {Γ : Env} {m : Ma
 
 theorem hash_fetch_default_step {κ : Ctx} {I : Ty} {site : SendSite} {Γ : Env} {m : Machine}
     {recv : Value} {σ τ : Ty} (hm : StateOk κ Γ I m) (hk : m.kont = [])
-    (hd : denM (.hashOf σ τ) m recv) (key dflt : Value) (hdf : denM τ m dflt)
+    (hd : denM (.hashOf σ τ) m recv) (key dflt : Value) (hdf : denM τ m dflt) {α : Ty}
+    (hpk : PlainHashKey α = true) (hkd : denM α m key)
     (hfree : nameFreeN κ "fetch" = true := by rfl) :
     StepSpec m Γ τ (Interp.invoke m recv site "fetch" [key, dflt] none []) κ I := by
   obtain ⟨o, xs, rfl, hp, hx⟩ := hash_payload hd
-  rw [hash_fetch_invoke hm hp (Or.inr rfl) hfree]
+  rw [hash_fetch_invoke hm hp (Or.inr rfl) (rubyHashKey_of_plain hm hpk hkd) hfree]
   have hr : Builtins.unrepresentableByteStr m.heap (.ref o) = false := by
     simp [Builtins.unrepresentableByteStr, Builtins.strPayload?, hp]
   unfold Builtins.run
@@ -74,7 +79,9 @@ theorem hash_fetch_default_step {κ : Ctx} {I : Ty} {site : SendSite} {Γ : Env}
     · change StepSpec m Γ τ
         (builtinStep (Builtins.runCollections "Hash#fetch" (.ref o) [key, dflt] m)) κ I
       unfold Builtins.runCollections
-      simp only [Builtins.hshPayload?, hp]
+      simp only [Builtins.keyGate, Builtins.hshPayload?, hp]
+      split
+      · trivial
       cases hf : xs.find? (fun p => valueEql m.heap p.1 key) with
       | some p => exact stepSpec_value hm hk (hx _ (Array.mem_of_find?_eq_some hf)).2
       | none => exact stepSpec_value hm hk hdf
