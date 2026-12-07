@@ -233,6 +233,14 @@ def applyKont (m : Machine) (v : Value) : StepResult :=
       if Builtins.complexEqualityImpure m.heap 100 key ||
           acc.any (fun (k, _) => Builtins.complexEqualityImpure m.heap 100 k) then
         .unsupported "Hash literal with effectful Complex key comparison" else
+      -- A key whose `hash` or `eql?` is written in Ruby would run it. Only a
+      -- `rubyHashKey` is dispatched, once the literal is complete, and only
+      -- when it occurs once: CRuby calls `hash` for every occurrence. See
+      -- `Builtins.keyRunsRuby`.
+      if !Builtins.rubyHashKey m.heap key && Builtins.keyRunsRuby m.heap 100 key then
+        .unsupported "Hash literal with a key whose hash or eql? is written in Ruby" else
+      if Builtins.rubyHashKey m.heap key && acc.any (fun (k', _) => valueEql m.heap k' key) then
+        .unsupported "Hash literal naming a key whose hash is written in Ruby twice" else
       -- duplicate keys keep first position, last value [V]
       let acc := match acc.findIdx? (fun (k', _) => valueEql m.heap k' key) with
         | some i => acc.set i (acc[i]!.1, v)
@@ -240,7 +248,12 @@ def applyKont (m : Machine) (v : Value) : StepResult :=
       match rest with
       | [] =>
         let (hv, m) := Builtins.allocHsh m acc.toArray
-        .next (withCtl m (.value hv))
+        -- CRuby evaluates every key and value, then builds the table, calling
+        -- each key's `hash` in order; the prelude twin makes those calls.
+        let keys := (acc.filter (fun (k, _) => Builtins.rubyHashKey m.heap k)).map (·.1)
+        if keys.isEmpty then .next (withCtl m (.value hv)) else
+        let (ka, m) := Builtins.allocArr m keys.toArray
+        invoke m hv .explicit "__hash_literal" [ka] none []
       | (kE, vE) :: rest' =>
         .next (withKont m (.eval kE) (.hshKeyK acc vE rest'))
     | .jumpValK kind =>

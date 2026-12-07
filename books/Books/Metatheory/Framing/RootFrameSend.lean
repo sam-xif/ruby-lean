@@ -150,7 +150,9 @@ def invokeView (m : Machine) (recv : Value) (implicit : SendSite) (mname : Strin
     | .hsh xs =>
       match mname, args, (m.heap.get o).hashDflt with
       | "[]", [key], some (.prc bo) =>
-        if xs.any (fun (k, _) => valueEql m.heap k key) then
+        if Builtins.keyRunsRuby m.heap 100 key then
+          .unsupported "Hash#[] would call a hash or eql? written in Ruby on a key"
+        else if xs.any (fun (k, _) => valueEql m.heap k key) then
           invoke.invokeDispatch m recv implicit mname args blk kw
         else
           match (m.heap.get bo).payload with

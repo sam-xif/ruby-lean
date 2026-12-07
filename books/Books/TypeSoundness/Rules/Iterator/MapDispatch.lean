@@ -36,7 +36,7 @@ theorem invoke_array_map {κ : Ctx} {Γ : Env} {I : Ty} {m : Machine}
     simp [Interp.crubyResolvedShadow, hs, Interp.nativeDupBid, Interp.nativeCloneBid,
       Interp.requireBid, Interp.enumBid, Interp.nativeIteratorBid, Interp.callArrayMapBuiltin,
       Interp.appendKwHash, hb, hx, Builtins.deferTwin?, Builtins.reprDefer?, Builtins.coerceDefer?,
-      Builtins.toAryDefer?, Builtins.strCmpDefer?, Builtins.strCmpTwin?, Interp.procCallBid,
+      Builtins.toAryDefer?, Builtins.strCmpDefer?, Builtins.strCmpTwin?, Builtins.keyHashDefer?, Interp.procCallBid,
       Interp.arrayMapBid, hbid, Builtins.dupBids, Builtins.cloneBids]
 
 theorem typed_map_invoke {κ : Ctx} {Γ Γb : Env} {I σ ρ : Ty} {m : Machine}

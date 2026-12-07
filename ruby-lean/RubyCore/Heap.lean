@@ -494,6 +494,7 @@ def builtinMethods : List (ObjId × List String) := [
               "puts", "print", "p", "raise", "fail", "String", "block_given?", "rand",
               "require", "require_relative", "__unsupported__", "dup", "clone", "initialize_copy", "initialize_clone", "initialize_dup",
               "__user_defines?", "__default_inspect?", "__marshal_kind", "__marshal_plain_class?", "__program_defines?",
+              "__key_hash_record", "__called_from_library?", "__ruby_hash_key?",
               "__write", "__addr_str",
               "__any_to_s", "__match_to_caller", "respond_to_missing?", "instance_variables_to_inspect",
               "__coerce_failed", "__cmp_failed", "__coerce_defined?", "Rational", "Complex", "__complex_rect",
@@ -534,7 +535,8 @@ def builtinMethods : List (ObjId × List String) := [
   (hashId, ["==", "[]", "[]=", "length", "size", "empty?", "key?", "has_key?",
             "freeze", "frozen?", "each", "each_pair", "each_key", "each_value",
             "include?", "member?", "keys", "values", "delete", "fetch",
-            "inspect", "to_s", "to_a", "dup", "clone", "merge", "initialize", "initialize_copy"]),
+            "inspect", "to_s", "to_a", "dup", "clone", "merge", "initialize", "initialize_copy",
+            "__aref_hashed", "__key_p_hashed", "__fetch_hashed", "__delete_hashed", "__aset_hashed"]),
   -- `message` is deliberately absent: it is `to_s` in CRuby, so it must dispatch,
   -- and the prelude defines it.
   (exceptionId, ["to_s", "inspect", "dup", "clone", "initialize", "exception"]),

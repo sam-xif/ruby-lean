@@ -1,0 +1,9 @@
+{
+  "status": "open",
+  "filed_by": "hand-filed with the decline of Hash keys whose hash or eql? is written in Ruby",
+  "arm": "hand",
+  "observed_then": "disagree",
+  "case_id": "hash-key-ruby-hash",
+  "diff_then": "stdout: model 'nil' for the first lookup; CRuby 'hash 1\\nhash 1\\neql? 1 1\\n:a'",
+  "note": "The SUT now **declines** this program (Hash literal with a key whose hash or eql? is written in Ruby), so the tier reports it `gated` and it pins nothing; a gate is not a fix, hence `open`. The key's eql? is written in Ruby, which CRuby calls on each stored key whose hash agrees in the low byte while the table holds at most eight entries, and Integer and String hashes are seeded per process, so how often it runs is not reproducible in general. Before, the model matched keys with valueEql, which calls no Ruby method, and answered nil. A key whose hash alone is written in Ruby is dispatched (hash-key-ruby-hash-dispatch). The program also covers []=, key?, delete and a Marshal round trip, though only the literal runs while the decline stands."
+}

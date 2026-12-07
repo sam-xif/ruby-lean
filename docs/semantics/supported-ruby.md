@@ -60,8 +60,20 @@ for `nil`, `true`, `false`, `Integer`, `Float`, `Symbol`, `String`, `Array`,
 cyclic structure. Declined: the user hooks (`marshal_dump`/`marshal_load`,
 `_dump`/`_load`); an ASCII-only String that is not ASCII-8BIT, because CRuby
 records whether it is UTF-8 or US-ASCII and the model does not track that; a
-Hash with a default; a value with a singleton class, a subclass of a core class
-or a library class; and a Hash key whose class defines `hash` or `eql?`.
+Hash with a default; and a value with a singleton class, a subclass of a core
+class or a library class.
+
+**Hash keys whose `hash` is written in Ruby.** A key that is a plain object
+whose `hash` the program defines, and whose `eql?` is `Object`'s, has its `hash`
+called as often as CRuby calls it: by `[]`, `key?`, `fetch`, `delete`, `[]=`, a
+Hash literal and `Marshal.load`. Declined: a key whose `eql?` is written in Ruby
+(by the program, or by `Struct` and `Pathname`), or that holds such a value
+inside an Array, Hash or Range; a key whose `hash` answers different Integers
+at different times; adding a new key to a Hash of eight entries; and such keys
+reaching the core library's methods written in Ruby (`to_h`, `select`, `dig`
+and the like), or `Array#-`, `&`, `|`, `uniq` and `eql?`. CRuby calls these
+methods a number of times that depends on its table's layout and on
+per-process random hashes.
 
 **Libraries on `require`.** Partial models of `json`, `uri`, `forwardable` and
 `pathname`, and a model of `sorbet-runtime`.

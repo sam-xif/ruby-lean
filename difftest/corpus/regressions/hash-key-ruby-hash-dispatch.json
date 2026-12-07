@@ -1,0 +1,10 @@
+{
+  "status": "fixed",
+  "filed_by": "hand-filed with the dispatch of Hash keys whose hash is written in Ruby",
+  "arm": "hand",
+  "case_id": "hash-key-ruby-hash-dispatch",
+  "observed_then": "disagree",
+  "diff_then": "stdout: the model printed none of the '  hash N' lines; CRuby prints one per lookup, insertion, deletion and literal key",
+  "note": "The key is a plain object whose hash is written in Ruby and whose eql? is Object's, so matching is identity. The builtins defer such a key to prelude twins (Hash#__hash_aref and the rest) that call hash as often as CRuby's table does: none on an empty Hash's [], key? or fetch, one otherwise, one for delete and []=, none on a frozen Hash, one per literal key after all keys and values are evaluated, and one per key in Marshal.load. Exact program agrees with CRuby 4.0.5.",
+  "fixed_in": "Hash keys whose hash is written in Ruby dispatch it (Builtins.keyHashDefer?)"
+}

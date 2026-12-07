@@ -16,7 +16,7 @@ def runCollections (bid : String) (recv : Value) (args : List Value) (m : Machin
   let h := m.heap
   match bid with
   /- ─── Array ─── -/
-  | "Array#==" | "Array#eql?" =>
+  | "Array#==" | "Array#eql?" => keyGate h bid recv args fun _ =>
     binArg m args fun b =>
       match arrPayload? h recv, arrPayload? h b with
       | some _, some _ =>
@@ -162,7 +162,7 @@ def runCollections (bid : String) (recv : Value) (args : List Value) (m : Machin
       | some _, none => .err Boot.typeErrorId
           s!"no implicit conversion of {coerceName h b} into Array" m
       | _, _ => .unsupported "+"
-  | "Array#-" =>
+  | "Array#-" => keyGate h bid recv args fun _ =>
     binArg m args fun b =>
       match arrPayload? h recv, arrPayload? h b with
       | some xs, some ys =>
@@ -172,7 +172,7 @@ def runCollections (bid : String) (recv : Value) (args : List Value) (m : Machin
   -- Set intersection/union. Both **deduplicate** and keep the receiver's order
   -- [V]: `[1,2,2,3] & [2,3,4]` is `[2,3]`, `[1,2,2,3] | [3,4,4]` is `[1,2,3,4]`.
   -- Element identity is `eql?` (`valueEql`), matching `Array#-` above.
-  | "Array#&" =>
+  | "Array#&" => keyGate h bid recv args fun _ =>
     binArg m args fun b =>
       match arrPayload? h recv, arrPayload? h b with
       | some xs, some ys =>
@@ -181,7 +181,7 @@ def runCollections (bid : String) (recv : Value) (args : List Value) (m : Machin
         let (v, m) := allocArr m keep
         .ok v m
       | _, _ => .unsupported "&"
-  | "Array#|" =>
+  | "Array#|" => keyGate h bid recv args fun _ =>
     binArg m args fun b =>
       match arrPayload? h recv, arrPayload? h b with
       | some xs, some ys =>
@@ -233,7 +233,7 @@ def runCollections (bid : String) (recv : Value) (args : List Value) (m : Machin
       let (v, m) := allocArr m (xs.filter (fun x => match x with | .nil => false | _ => true))
       .ok v m
     | none => .unsupported "compact"
-  | "Array#uniq" =>
+  | "Array#uniq" => keyGate h bid recv args fun _ =>
     match arrPayload? h recv, args with
     | some xs, [] =>
       let ys := xs.foldl (init := #[]) fun acc x =>
@@ -281,12 +281,12 @@ def runCollections (bid : String) (recv : Value) (args : List Value) (m : Machin
       let (value, m) := allocArr m values
       .ok value m
     | none => .unsupported "Hash#to_a without a Hash payload"
-  | "Hash#==" =>
+  | "Hash#==" => keyGate h bid recv args fun _ =>
     binArg m args fun b =>
       match recv, b with
       | .ref _, .ref _ => .ok (.bool (valueEq h recv b)) m
       | _, _ => .ok (.bool false) m
-  | "Hash#[]" =>
+  | "Hash#[]" | "Hash#__aref_hashed" => keyGate h bid recv args fun _ =>
     binArg m args fun b =>
       match recv with
       | .ref o =>
@@ -305,7 +305,7 @@ def runCollections (bid : String) (recv : Value) (args : List Value) (m : Machin
             | none => .ok .nil m
         | _ => .unsupported "[]"
       | _ => .unsupported "[]"
-  | "Hash#[]=" =>
+  | "Hash#[]=" | "Hash#__aset_hashed" => keyGate h bid recv args fun _ =>
     match recv, args with
     | .ref o, [k, v] =>
       match (h.get o).payload with
@@ -336,7 +336,7 @@ def runCollections (bid : String) (recv : Value) (args : List Value) (m : Machin
     match hshPayload? h recv with
     | some xs => .ok (.bool xs.isEmpty) m
     | none => .unsupported "empty?"
-  | "Hash#key?" | "Hash#has_key?" | "Hash#include?" | "Hash#member?" =>
+  | "Hash#key?" | "Hash#has_key?" | "Hash#include?" | "Hash#member?" | "Hash#__key_p_hashed" => keyGate h bid recv args fun _ =>
     binArg m args fun b =>
       match hshPayload? h recv with
       | some xs => .ok (.bool (xs.any (fun (k, _) => valueEql h k b))) m
@@ -349,7 +349,7 @@ def runCollections (bid : String) (recv : Value) (args : List Value) (m : Machin
     match hshPayload? h recv with
     | some xs => let (v, m) := allocArr m (xs.map (·.2)); .ok v m
     | none => .unsupported "values"
-  | "Hash#delete" =>
+  | "Hash#delete" | "Hash#__delete_hashed" => keyGate h bid recv args fun _ =>
     match recv, args with
     | .ref o, [k] =>
       match (h.get o).payload with
@@ -363,7 +363,7 @@ def runCollections (bid : String) (recv : Value) (args : List Value) (m : Machin
           | none => .ok .nil m
       | _ => .unsupported "delete"
     | _, _ => .unsupported "delete/arity"
-  | "Hash#fetch" =>
+  | "Hash#fetch" | "Hash#__fetch_hashed" => keyGate h bid recv args fun _ =>
     match hshPayload? h recv, args with
     | some xs, [k] =>
       match xs.find? (fun (k', _) => valueEql h k' k) with
@@ -381,7 +381,7 @@ def runCollections (bid : String) (recv : Value) (args : List Value) (m : Machin
     match inspectP m recv with
     | .ok s => okStr m s
     | .error e => .unsupported e
-  | "Hash#merge" =>
+  | "Hash#merge" => keyGate h bid recv args fun _ =>
     -- Non-mutating merge: start from self's entries, fold each Hash arg in with
     -- later keys overriding — an existing key keeps its position but takes the
     -- new value, a new key is appended (CRuby's order semantics, mirroring the

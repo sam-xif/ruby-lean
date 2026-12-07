@@ -28,6 +28,10 @@
   code: the immediates, `String`, `Array`, `Hash`, `Range` and plain objects of
   the program's classes, byte for byte with CRuby. `String#to_f` rounds once,
   as `strtod` does.
+* A Hash key whose `hash` the program defines has it called as often as CRuby
+  does, in lookups, insertions, deletions, literals and `Marshal.load`. A key
+  whose `eql?` is written in Ruby (a program's class, `Struct`, `Pathname`)
+  declines; the model used to match such keys by identity.
 
 ## 0.01
 

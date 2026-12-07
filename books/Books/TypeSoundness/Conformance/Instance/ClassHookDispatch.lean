@@ -52,7 +52,7 @@ theorem invoke_native_class_hook {m : Machine} {k owner : ObjId} {cp : ClassPayl
       rcases hh with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
         simp [Builtins.deferTwin?, Builtins.reprDefer?, Builtins.coerceDefer?,
           Builtins.toAryDefer?, Builtins.coerceTwin?, Builtins.strCmpDefer?,
-          Builtins.strCmpTwin?]
+          Builtins.strCmpTwin?, Builtins.keyHashDefer?, Builtins.rubyHashKey]
       all_goals repeat' split <;> simp_all
     have hr := native_class_hook_run hh m (.ref k) arg
     simp only [classHookNames, List.mem_cons, List.not_mem_nil, or_false,

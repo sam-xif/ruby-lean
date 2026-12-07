@@ -478,13 +478,8 @@ module Marshal
       return __unsupported__("Marshal.load into a Hash whose class redefines []=") if h.__program_defines?(:[]=)
       __r_long(st).times do
         k = __r_object(st)
-        # CRuby's rb_hash_aset calls the key's #hash and #eql?. The model's Hash
-        # does not dispatch a program's definitions of them, so such a key
-        # declines here rather than being filed under the wrong bucket.
-        if k.__program_defines?(:hash) || k.__program_defines?(:eql?)
-          return __unsupported__("Marshal.load of a Hash key whose class defines hash or eql?")
-        end
-        h[k] = __r_object(st)
+        v = __r_object(st)
+        if k.__ruby_hash_key? then h.__hash_store(k, v) else h[k] = v end
       end
       h
     elsif t == 111 # 'o'

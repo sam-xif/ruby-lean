@@ -490,6 +490,11 @@ structure Machine where
   /-- Frozen numeric literals are shared on repeated execution of one syntax
       site. Constructor calls allocate independently. Keys include the unit. -/
   numericLiterals : List (String × Value) := []
+  /-- The Integer a Hash key's Ruby `hash` first answered, by the key's identity.
+      A later different answer declines: the model matches such keys by
+      identity, which agrees with CRuby only while the hash does not change
+      (`Builtins.rubyHashKey`). -/
+  keyHashes : List (ObjId × Int) := []
   globals : List (String × Value) := []
   /-- Accumulated stdout (the observation's trace). -/
   out : String := ""

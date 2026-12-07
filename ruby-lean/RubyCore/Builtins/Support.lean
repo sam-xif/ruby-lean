@@ -335,6 +335,136 @@ def pureEqualityBids : List String :=
    "Hash#[]", "Hash#[]=", "Hash#key?", "Hash#has_key?", "Hash#include?", "Hash#member?",
    "Hash#fetch", "Hash#delete", "Hash#merge", "Hash#merge!"]
 
+/-! ### Keys whose `hash` or `eql?` is written in Ruby
+
+CRuby files a Hash key by calling its `hash`, and matches keys by calling the
+probe's `eql?` on each stored key whose hash agrees. A definition of either
+written in Ruby runs, and its side effects are part of the program's output.
+The model's tables match keys with `valueEql`, which calls no Ruby method.
+
+One kind of key is dispatched: an object whose `hash` is written in Ruby and
+whose `eql?` is still `Object`'s identity (`rubyHashKey`), and which is not a
+`String`, so that a key the type checker types as `String` is never one. Matching such a key
+is identity whatever its hash, provided its `hash` answers the same Integer
+each time, which the model checks (`Object#__key_hash_record`). What remains is
+calling `hash` as often as CRuby does, which `keyHashDefer?` hands to prelude
+twins: once for `[]`, `key?` and `fetch` on a non-empty Hash, once for
+`delete` and `[]=`, once per key of a literal.
+
+Every other key that would run Ruby code declines (`keyRunsRuby`): one whose
+`eql?` is written in Ruby, the prelude's included (`Struct`, `Pathname`); an
+Array, Hash or Range holding such a value, whose own `hash` calls its contents';
+and any key at all where CRuby's table would call `hash` a number of times the
+model does not reproduce. A table of up to eight entries compares only the low
+byte of the hash before calling the probe's `eql?`, adding a ninth entry calls
+`hash` again on every stored key, and the hashes of `Integer` and `String` keys
+are seeded at random per process. The Array operations that CRuby implements
+with a hash table (`-`, `&`, `|`, `uniq`) and `Array#eql?`, which calls each
+element's `eql?`, decline on any such element. -/
+
+/-- Would hashing `v`, or comparing it as a key, run Ruby code?
+    It does when `v`'s own `hash` or `eql?` resolves to a definition written in
+    Ruby, the program's or the prelude's (an `undef` counts: CRuby would then
+    raise), or when `v` is an Array, Hash or Range holding such a value, since
+    their `hash` and `eql?` call their contents'. Fuel-bounded: a cyclic value
+    runs out and answers `true`. -/
+def keyRunsRuby (h : Heap) : Nat → Value → Bool
+  | 0, _ => true
+  | fuel + 1, v =>
+    ["hash", "eql?"].any (fun n => match lookup h v n with
+      | some (_, md) => md.builtin.isNone || md.undefined
+      | none => false) ||
+    match v with
+    | .ref o =>
+      match (h.get o).payload with
+      | .arr xs => xs.any (keyRunsRuby h fuel)
+      | .hsh xs => xs.any (fun (k, x) => keyRunsRuby h fuel k || keyRunsRuby h fuel x)
+      | .range lo hi _ => keyRunsRuby h fuel lo || keyRunsRuby h fuel hi
+      | _ => false
+    | _ => false
+
+/-- A key the model dispatches: a plain object (no payload) whose `hash` is
+    written in Ruby and whose `eql?` is `Object`'s, so two such keys match
+    exactly when they are the same object. An instance of a subclass of `String`
+    is a String in CRuby whatever its payload here, so it is never one. -/
+def rubyHashKey (h : Heap) (v : Value) : Bool :=
+  match v with
+  | .ref o =>
+    (match (h.get o).payload with | .none => true | _ => false) &&
+    !(ancestors h (classOf h v)).contains Boot.stringId &&
+    (match lookup h v "hash" with
+      | some (_, md) => md.builtin.isNone && !md.undefined
+      | none => false) &&
+    (match lookup h v "eql?" with
+      | some (_, md) => md.builtin == some "Object#eql?" && !md.undefined
+      | none => false)
+  | _ => false
+
+/-- The prelude twin that calls a `rubyHashKey` probe's `hash` before running
+    builtin `bid` under its `_hashed` name. -/
+def keyHashDefer? (h : Heap) (bid : String) (args : List Value) : Option String :=
+  -- the name first, so that for every other builtin this is `none` whatever the arguments
+  let twin? : Option String :=
+    if bid == "Hash#[]" then some "__hash_aref"
+    else if bid == "Hash#key?" || bid == "Hash#has_key?" || bid == "Hash#include?" ||
+        bid == "Hash#member?" then some "__hash_key_p"
+    else if bid == "Hash#fetch" then some "__hash_fetch"
+    else if bid == "Hash#delete" then some "__hash_delete"
+    else if bid == "Hash#[]=" then some "__hash_aset"
+    else none
+  match twin?, args with
+  | some twin, k :: _ => if rubyHashKey h k then some twin else none
+  | _, _ => none
+
+/-- The builtins the twins of `keyHashDefer?` run once they have called `hash`. -/
+def keyHashedBids : List String :=
+  ["Hash#__aref_hashed", "Hash#__key_p_hashed", "Hash#__fetch_hashed",
+   "Hash#__delete_hashed", "Hash#__aset_hashed"]
+
+/-- Would builtin `bid` hash or match a key in a way the model does not
+    reproduce? For a lookup only the probe matters: the stored keys' hashes are
+    cached and the probe's `eql?` is the one called. Adding a new key to a Hash
+    of eight entries may grow a small table, which hashes every stored key
+    again. -/
+def keyHashingRunsRuby (h : Heap) (bid : String) (recv : Value) (args : List Value) : Bool :=
+  let runs := keyRunsRuby h 100
+  let storedKeys (v : Value) : Bool := match v with
+    | .ref o => match (h.get o).payload with
+      | .hsh xs => xs.any (fun (k, _) => runs k)
+      | _ => false
+    | _ => false
+  if ["Hash#[]", "Hash#key?", "Hash#has_key?", "Hash#include?", "Hash#member?",
+      "Hash#fetch", "Hash#delete"].contains bid then
+    match args with
+    | k :: _ => runs k
+    | [] => false
+  else if keyHashedBids.contains bid then
+    match args with
+    | k :: _ => !rubyHashKey h k && runs k
+    | [] => false
+  else if bid == "Hash#[]=" then
+    match args, recv with
+    | k :: _, .ref o =>
+      runs k || match (h.get o).payload with
+        | .hsh xs => xs.size == 8 && !xs.any (fun (k', _) => valueEql h k' k) && storedKeys recv
+        | _ => false
+    | k :: _, _ => runs k
+    | [], _ => false
+  else if bid == "Hash#merge" || bid == "Hash#merge!" || bid == "Hash#==" then
+    (recv :: args).any storedKeys
+  else if ["Array#-", "Array#&", "Array#|", "Array#uniq", "Array#eql?"].contains bid then
+    (recv :: args).any runs
+  else false
+
+/-- Run `k` unless builtin `bid` would hash a key in a way the model does not
+    reproduce (`keyHashingRunsRuby`). The Hash and Array rules that hash keys
+    open with it. -/
+def keyGate (h : Heap) (bid : String) (recv : Value) (args : List Value)
+    (k : Unit → BRes) : BRes :=
+  if keyHashingRunsRuby h bid recv args then
+    .unsupported s!"{bid} would call a hash or eql? written in Ruby on a key"
+  else k ()
+
 /-- Would CRuby dispatch `to_ary` on this value? Every implicit Array conversion
     goes through `rb_check_array_type`, which **dispatches** — so a *user*
     `to_ary`, or a user `method_missing` that could intercept it, decides the
@@ -533,6 +663,8 @@ def byteStrAwareBids : List String :=
    "Array#push", "Array#<<",
    -- read the receiver's class and payload kind, never its bytes
    "Object#__marshal_kind", "Object#__marshal_plain_class?", "Object#__program_defines?",
+   -- record an Integer against the key's identity, never read the key
+   "Object#__key_hash_record", "Object#__called_from_library?", "Object#__ruby_hash_key?",
    -- renders the receiver's *class name* and address, never its payload
    "Object#__any_to_s",
    -- reads and writes neither operand, only the frame's `$~` routing
@@ -798,8 +930,8 @@ def strCmpDefer? (h : Heap) (bid : String) (recv : Value) (args : List Value) :
   | _, _ => none
 
 /-- Every reason a builtin defers to a prelude twin instead of running: repr
-    purity, the coerce protocol, the implicit Array conversion
- and String ordering against a non-String. One hook, so `invoke` has
+    purity, the coerce protocol, the implicit Array conversion, String ordering
+    against a non-String, and a Hash key whose `hash` is written in Ruby. One hook, so `invoke` has
     one place to consult and the dispatch metatheorems one hypothesis to carry. -/
 def deferTwin? (h : Heap) (bid : String) (recv : Value) (args : List Value) :
     Option String :=
@@ -825,7 +957,7 @@ def deferTwin? (h : Heap) (bid : String) (recv : Value) (args : List Value) :
     | _, _ => none
   else
   reprDefer? h bid recv args <|> coerceDefer? h bid recv args
-    <|> toAryDefer? h bid recv args <|> strCmpDefer? h bid recv args
+    <|> toAryDefer? h bid recv args <|> strCmpDefer? h bid recv args <|> keyHashDefer? h bid args
 
 /-- Pure numeric comparison of two values (Int/Float, mixed promoted to Float);
     `none` if either is non-numeric — the caller then gates (a full `<=>` dispatch

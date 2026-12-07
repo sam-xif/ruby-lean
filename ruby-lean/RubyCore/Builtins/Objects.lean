@@ -214,6 +214,28 @@ def runObjects (bid : String) (recv : Value) (args : List Value) (m : Machine) :
     match lookup h recv "inspect" with
     | some (owner, _) => .ok (.bool (owner == Boot.objectId)) m
     | none => .ok (.bool true) m
+  | "Object#__key_hash_record" =>
+    -- `rubyHashKey`'s condition: the key's `hash` answers one Integer for as
+    -- long as the program runs. The first answer is recorded against the key's
+    -- identity, and a different later one declines, as does a non-Integer
+    -- (CRuby converts it with `to_int`, which the twins do not model).
+    match args with
+    | [.ref o, .int n] =>
+      match m.keyHashes.find? (·.1 == o) with
+      | some (_, n0) =>
+        if n0 == n then .ok .nil m
+        else .unsupported "a Hash key whose hash answered two different Integers"
+      | none => .ok .nil { m with keyHashes := (o, n) :: m.keyHashes }
+    | [_, _] => .unsupported "a Hash key whose hash answered a non-Integer"
+    | _ => .unsupported "__key_hash_record arity"
+  | "Object#__ruby_hash_key?" => .ok (.bool (rubyHashKey h recv)) m
+  | "Object#__called_from_library?" =>
+    -- Is the method that called the running prelude method itself library
+    -- code? The running method is the head of the stack; a builtin pushes no
+    -- frame.
+    match m.stack with
+    | _ :: fid :: _ => .ok (.bool (m.frames.getD fid default).libraryOrigin) m
+    | _ => .ok (.bool false) m
   | "Object#__program_defines?" =>
     -- As `__user_defines?`, but counting only the **program's** definitions
     -- (`programOverridden`). `Marshal` uses the prelude's own reflection
