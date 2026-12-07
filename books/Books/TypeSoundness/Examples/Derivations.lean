@@ -97,8 +97,8 @@ theorem derivD_pairsCons {Γ Γk Γv Γ' : Env} {k v : Checker.Expr}
 
 theorem derivD_hashLit {Γ Γ' : Env} {ps : List (Checker.Expr × Checker.Expr)} {ks vs : List Ty}
     (hs : (DJudgeC dclinks).pairs Γ ps ks vs Γ') (hk : FirstOrder (elemTy ks) = true)
-    (hv : FirstOrder (elemTy vs) = true) :
+    (hv : FirstOrder (elemTy vs) = true) (hpk : PlainHashKey (elemTy ks) = true) :
     (DJudgeC dclinks).judge Γ (.hash ps) (.hashOf (elemTy ks) (elemTy vs)) Γ' :=
-  fun F hF => hF DClink.hashLit (by simp [dclinks]) (hs F hF) hk hv
+  fun F hF => hF DClink.hashLit (by simp [dclinks]) (hs F hF) hk hv hpk
 
 end Checker.Soundness.Typed

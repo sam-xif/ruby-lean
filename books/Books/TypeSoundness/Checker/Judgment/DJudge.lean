@@ -111,6 +111,7 @@ starting again here rather than inheriting.
 Each row is proved against the executable semantics in `books/Books/TypeSoundness/Rules/Primitive/PrimitiveBuiltin.lean`,
 under the heap conformance facts in `books/Books/TypeSoundness/Conformance/Heap/PrimHeap.lean`. -/
 
+
 inductive DPrim : Ty → String → List Ty → Ty → Prop
   /-- `Integer#+`, `-`, `*`, `/` at an `Integer` argument. `/` included: integer division by
       zero raises `ZeroDivisionError`, which is outside the
@@ -155,12 +156,15 @@ inductive DPrim : Ty → String → List Ty → Ty → Prop
   | arrayLength {τ : Ty} : FirstOrder τ = true → DPrim (.arrayOf τ) "length" [] .int
   /-- `String#start_with?` at a String prefix (regexp/other prefixes are separate rows). -/
   | strStartWith : DPrim (.cls "String") "start_with?" [.cls "String"] .bool
-  /-- `Hash#key?` uses the same pure key equality as `Hash#[]`; any query type. -/
-  | hashKey {σ τ α : Ty} : FirstOrder (.hashOf σ τ) = true → DPrim (.hashOf σ τ) "key?" [α] .bool
+  /-- `Hash#key?` uses the same pure key equality as `Hash#[]`, at a query type whose values
+      have no `hash` written in Ruby (`PlainHashKey`). -/
+  | hashKey {σ τ α : Ty} : PlainHashKey α = true → FirstOrder (.hashOf σ τ) = true →
+      DPrim (.hashOf σ τ) "key?" [α] .bool
   /-- Index evaluation must retain the receiver's element denotations. -/
   | arrayIndex {τ : Ty} : FirstOrder τ = true → DPrim (.arrayOf τ) "[]" [.int] (.nilable τ)
-  /-- Hash query types need not match stored keys; misses return nil. -/
-  | hashIndex {σ τ α : Ty} :
+  /-- Hash query types need not match stored keys; misses return nil. The query's values
+      have no `hash` written in Ruby (`PlainHashKey`). -/
+  | hashIndex {σ τ α : Ty} : PlainHashKey α = true →
       FirstOrder (.hashOf σ τ) = true → DPrim (.hashOf σ τ) "[]" [α] (.nilable τ)
   /-- `String#===` is native `String#==` at a String argument (case/when on strings). -/
   | strCaseEq : DPrim (.cls "String") "===" [.cls "String"] .bool
@@ -174,9 +178,11 @@ inductive DPrim : Ty → String → List Ty → Ty → Prop
   /-- `Array#uniq` allocates a subset of the receiver's elements. -/
   | arrayUniq {τ : Ty} : FirstOrder τ = true → DPrim (.arrayOf τ) "uniq" [] (.arrayOf τ)
   /-- `Hash#fetch` answers a stored value or raises KeyError (outside the family). -/
-  | hashFetch {σ τ α : Ty} : FirstOrder (.hashOf σ τ) = true → DPrim (.hashOf σ τ) "fetch" [α] τ
+  | hashFetch {σ τ α : Ty} : PlainHashKey α = true → FirstOrder (.hashOf σ τ) = true →
+      DPrim (.hashOf σ τ) "fetch" [α] τ
   /-- `Hash#fetch` with a default of the value type answers a stored value or the default. -/
-  | hashFetchDefault {σ τ α : Ty} : FirstOrder α = true → FirstOrder (.hashOf σ τ) = true →
+  | hashFetchDefault {σ τ α : Ty} : PlainHashKey α = true → FirstOrder α = true →
+      FirstOrder (.hashOf σ τ) = true →
       DPrim (.hashOf σ τ) "fetch" [α, τ] τ
   /-- `Array#first`/`last` read one end of the payload: nil when empty, as `[]` is. -/
   | arrayFirst {τ : Ty} : FirstOrder τ = true → DPrim (.arrayOf τ) "first" [] (.nilable τ)
@@ -217,18 +223,22 @@ def dprim? : Ty → String → List Ty → Option Ty
   | .sym, "==", [_] => some .bool
   | .arrayOf τ, "length", [] => if FirstOrder τ then some .int else none
   | .cls "String", "start_with?", [.cls "String"] => some .bool
-  | .hashOf σ τ, "key?", [_] => if FirstOrder (.hashOf σ τ) then some .bool else none
+  | .hashOf σ τ, "key?", [α] =>
+    if PlainHashKey α && FirstOrder (.hashOf σ τ) then some .bool else none
   | .arrayOf τ, "[]", [.int] => if FirstOrder τ then some (.nilable τ) else none
-  | .hashOf σ τ, "[]", [_] => if FirstOrder (.hashOf σ τ) then some (.nilable τ) else none
+  | .hashOf σ τ, "[]", [α] =>
+    if PlainHashKey α && FirstOrder (.hashOf σ τ) then some (.nilable τ) else none
   | .cls "String", "===", [.cls "String"] => some .bool
   | .cls "String", "split", [.cls "String"] => some (.arrayOf (.cls "String"))
   | .cls "String", "match?", [.cls "Regexp"] => some .bool
   | .arrayOf (.nilable τ), "compact", [] =>
     if FirstOrder (.nilable τ) then some (.arrayOf τ) else none
   | .arrayOf τ, "uniq", [] => if FirstOrder τ then some (.arrayOf τ) else none
-  | .hashOf σ τ, "fetch", [_] => if FirstOrder (.hashOf σ τ) then some τ else none
+  | .hashOf σ τ, "fetch", [α] =>
+    if PlainHashKey α && FirstOrder (.hashOf σ τ) then some τ else none
   | .hashOf σ τ, "fetch", [α, δ] =>
-    if FirstOrder α && FirstOrder (.hashOf σ τ) && decide (δ = τ) then some τ else none
+    if PlainHashKey α && FirstOrder α && FirstOrder (.hashOf σ τ) && decide (δ = τ) then some τ
+    else none
   | .arrayOf τ, "first", [] => if FirstOrder τ then some (.nilable τ) else none
   | .arrayOf τ, "last", [] => if FirstOrder τ then some (.nilable τ) else none
   | .arrayOf τ, "empty?", [] => if FirstOrder τ then some .bool else none
@@ -272,13 +282,17 @@ theorem dprim?_sound {σ : Ty} {m : String} {as : List Ty} {τ : Ty}
     · cases h
   · rw [Option.some.injEq] at h; subst h; exact .strStartWith
   · split at h
-    · rw [Option.some.injEq] at h; subst h; exact .hashKey (by assumption)
+    · rename_i hc
+      simp only [Bool.and_eq_true] at hc
+      rw [Option.some.injEq] at h; subst h; exact .hashKey hc.1 hc.2
     · cases h
   · split at h
     · rw [Option.some.injEq] at h; subst h; exact .arrayIndex (by assumption)
     · cases h
   · split at h
-    · rw [Option.some.injEq] at h; subst h; exact .hashIndex (by assumption)
+    · rename_i hc
+      simp only [Bool.and_eq_true] at hc
+      rw [Option.some.injEq] at h; subst h; exact .hashIndex hc.1 hc.2
     · cases h
   · rw [Option.some.injEq] at h; subst h; exact .strCaseEq
   · rw [Option.some.injEq] at h; subst h; exact .strSplit
@@ -290,13 +304,15 @@ theorem dprim?_sound {σ : Ty} {m : String} {as : List Ty} {τ : Ty}
     · rw [Option.some.injEq] at h; subst h; exact .arrayUniq (by assumption)
     · cases h
   · split at h
-    · rw [Option.some.injEq] at h; subst h; exact .hashFetch (by assumption)
+    · rename_i hc
+      simp only [Bool.and_eq_true] at hc
+      rw [Option.some.injEq] at h; subst h; exact .hashFetch hc.1 hc.2
     · cases h
   · split at h
     · rename_i hc
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-      obtain ⟨⟨ha, hf⟩, rfl⟩ := hc
-      rw [Option.some.injEq] at h; subst h; exact .hashFetchDefault ha hf
+      obtain ⟨⟨⟨hk, ha⟩, hf⟩, rfl⟩ := hc
+      rw [Option.some.injEq] at h; subst h; exact .hashFetchDefault hk ha hf
     · cases h
   · split at h
     · rw [Option.some.injEq] at h; subst h; exact .arrayFirst (by assumption)
@@ -582,10 +598,12 @@ inductive DJudge : Env → Expr → Ty → Env → (κ : optParam Ctx ctx0) →
   | arrayLit {κ κ' : Ctx} {Γ Γ' : Env} {I I' : Ty} {es : List Expr} {tys : List Ty} :
       DJudgeAll Γ es tys Γ' κ I κ' I' → FirstOrder (elemTy tys) = true →
       DJudge Γ (.array es) (.arrayOf (elemTy tys)) Γ' κ I κ' I'
-  /-- Pair evaluation is interleaved, not all keys followed by all values. -/
+  /-- Pair evaluation is interleaved, not all keys followed by all values. Building the table
+      hashes each key, so the key type is a `PlainHashKey`. -/
   | hashLit {κ κ' : Ctx} {Γ Γ' : Env} {I I' : Ty} {ps : List (Expr × Expr)} {ks vs : List Ty} :
       DJudgePairs Γ ps ks vs Γ' κ I κ' I' → FirstOrder (elemTy ks) = true →
-      FirstOrder (elemTy vs) = true → DJudge Γ (.hash ps) (.hashOf (elemTy ks) (elemTy vs)) Γ' κ I κ' I'
+      FirstOrder (elemTy vs) = true → PlainHashKey (elemTy ks) = true →
+      DJudge Γ (.hash ps) (.hashOf (elemTy ks) (elemTy vs)) Γ' κ I κ' I'
   /-- The body is required at its annotations, including for uncalled definitions.
   Sorbet 0.6.13405 accepts 075's definition after Point and renamed variants, but rejects
   an unguarded nullable Point receiver and an uncalled wrong return (clink 187). -/

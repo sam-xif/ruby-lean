@@ -34,15 +34,15 @@ theorem primitive_framed {σ τ : Ty} {name : String} {tys : List Ty} (hp : DPri
   cases hp with
   | arrayIndex hfo => exact hf.firstOrder (.arrayOf _) hfo _ hv
   | arrayLength hfo => exact hf.firstOrder (.arrayOf _) hfo _ hv
-  | hashIndex hfo => exact hf.firstOrder (.hashOf _ _) hfo _ hv
+  | hashIndex _ hfo => exact hf.firstOrder (.hashOf _ _) hfo _ hv
   | arrayCompact hfo => exact hf.firstOrder (.arrayOf (.nilable _)) hfo _ hv
   | arrayUniq hfo => exact hf.firstOrder (.arrayOf _) hfo _ hv
   | arrayFirst hfo => exact hf.firstOrder (.arrayOf _) hfo _ hv
   | arrayLast hfo => exact hf.firstOrder (.arrayOf _) hfo _ hv
   | arrayEmpty hfo => exact hf.firstOrder (.arrayOf _) hfo _ hv
-  | hashFetch hfo => exact hf.firstOrder (.hashOf _ _) hfo _ hv
-  | hashFetchDefault _ hfo => exact hf.firstOrder (.hashOf _ _) hfo _ hv
-  | hashKey hfo => exact hf.firstOrder (.hashOf _ _) hfo _ hv
+  | hashFetch _ hfo => exact hf.firstOrder (.hashOf _ _) hfo _ hv
+  | hashFetchDefault _ _ hfo => exact hf.firstOrder (.hashOf _ _) hfo _ hv
+  | hashKey _ hfo => exact hf.firstOrder (.hashOf _ _) hfo _ hv
   | _ =>
     simp only [denM] at hv ⊢
     first | exact hv | exact hf.nominal _ _ hv

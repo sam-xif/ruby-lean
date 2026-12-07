@@ -238,7 +238,7 @@ theorem primitive_builtin {κ : Ctx} {I : Ty} {site : SendSite} {Γ : Env} {m : 
       (by intro k hk; cases hk; exact ⟨s, hs⟩)
       (by simp [Builtins.deferTwin?, Builtins.reprDefer?, Builtins.coerceDefer?,
         nativeReal, rationalPayload?, complexPayload?, Builtins.toAryDefer?,
-        Builtins.strCmpDefer?, Builtins.strCmpTwin?, hs, ht]) (by rfl) hfree]
+        Builtins.strCmpDefer?, Builtins.strCmpTwin?, Builtins.keyHashDefer?, hs, ht]) (by rfl) hfree]
     have he : Builtins.runObjects "String#start_with?" (.ref o) [.ref p] m =
         .ok (.bool (s.startsWith t)) m := by
       change Builtins.runStrings "String#start_with?" (.ref o) [.ref p] m = _
@@ -258,7 +258,7 @@ theorem primitive_builtin {κ : Ctx} {I : Ty} {site : SendSite} {Γ : Env} {m : 
       (by intro k hk; cases hk; exact ⟨s, hs⟩)
       (by simp [Builtins.deferTwin?, Builtins.reprDefer?, Builtins.coerceDefer?,
         nativeReal, rationalPayload?, complexPayload?, Builtins.toAryDefer?,
-        Builtins.strCmpDefer?, Builtins.strCmpTwin?, hs]) (by rfl) hfree]
+        Builtins.strCmpDefer?, Builtins.strCmpTwin?, Builtins.keyHashDefer?, hs]) (by rfl) hfree]
     have he : Builtins.runObjects "String#==" (.ref o) [.ref p] m =
         .ok (.bool (valueEql m.heap (.ref o) (.ref p))) m := by
       change Builtins.runStrings "String#==" (.ref o) [.ref p] m = _
@@ -277,7 +277,7 @@ theorem primitive_builtin {κ : Ctx} {I : Ty} {site : SendSite} {Γ : Env} {m : 
       (by intro k hk; cases hk; exact ⟨s, hs⟩)
       (by simp [Builtins.deferTwin?, Builtins.reprDefer?, Builtins.coerceDefer?,
         nativeReal, rationalPayload?, complexPayload?, Builtins.toAryDefer?,
-        Builtins.strCmpDefer?, Builtins.strCmpTwin?, hs]) (by rfl) hfree]
+        Builtins.strCmpDefer?, Builtins.strCmpTwin?, Builtins.keyHashDefer?, hs]) (by rfl) hfree]
     exact string_split_run hm hk hs ht
   | strMatchQ =>
     cases ha
@@ -289,7 +289,7 @@ theorem primitive_builtin {κ : Ctx} {I : Ty} {site : SendSite} {Γ : Env} {m : 
       (by intro k hk; cases hk; exact ⟨s, hs⟩)
       (by simp [Builtins.deferTwin?, Builtins.reprDefer?, Builtins.coerceDefer?,
         nativeReal, rationalPayload?, complexPayload?, Builtins.toAryDefer?,
-        Builtins.strCmpDefer?, Builtins.strCmpTwin?, hs]) (by rfl) hfree]
+        Builtins.strCmpDefer?, Builtins.strCmpTwin?, Builtins.keyHashDefer?, hs]) (by rfl) hfree]
     exact string_match_run hm hk hs
   | arrayFirst _ =>
     cases ha
@@ -342,34 +342,34 @@ theorem primitive_builtin {κ : Ctx} {I : Ty} {site : SendSite} {Γ : Env} {m : 
     cases hs
     obtain ⟨i, rfl⟩ := int_value hv
     exact array_index_step hm hk hr i hfree
-  | hashKey _ =>
+  | hashKey hpk _ =>
     cases ha
     rename_i key more hkey htail
     cases htail
-    exact hash_key_step hm hk hr key hfree
-  | hashIndex _ =>
+    exact hash_key_step hm hk hr key hpk hkey hfree
+  | hashIndex hpk _ =>
     cases ha
     rename_i key more hkey htail
     cases htail
-    exact hash_index_step hm hk hr key hfree
+    exact hash_index_step hm hk hr key hpk hkey hfree
   | arrayCompact _ =>
     cases ha
     exact array_compact_step hm hk hr hfree
   | arrayUniq _ =>
     cases ha
     exact array_uniq_step hm hk hr hfree
-  | hashFetch _ =>
+  | hashFetch hpk _ =>
     cases ha
     rename_i key more hkey htail
     cases htail
-    exact hash_fetch_step hm hk hr key hfree
-  | hashFetchDefault _ =>
+    exact hash_fetch_step hm hk hr key hpk hkey hfree
+  | hashFetchDefault hpk _ _ =>
     cases ha
     rename_i key more hkey htail
     cases htail
     rename_i dflt rest hdflt hnil
     cases hnil
-    exact hash_fetch_default_step hm hk hr key dflt hdflt hfree
+    exact hash_fetch_default_step hm hk hr key dflt hdflt hpk hkey hfree
 
 #print axioms primitive_builtin
 end Checker.Soundness.Typed

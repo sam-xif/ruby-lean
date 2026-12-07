@@ -664,7 +664,9 @@ def check (fuel : Nat) (Γ : Env) (e : Expr) (d : Deriv) (κ : Ctx := ctx0) (I :
         if elemTy ks == key && elemTy vs == val then
           if hk : FirstOrder (elemTy ks) = true then
             if hv : FirstOrder (elemTy vs) = true then
-              some ⟨.hashOf (elemTy ks) (elemTy vs), Γ', κ', I', .hashLit hs hk hv, cs⟩
+              if hpk : PlainHashKey (elemTy ks) = true then
+                some ⟨.hashOf (elemTy ks) (elemTy vs), Γ', κ', I', .hashLit hs hk hv hpk, cs⟩
+              else none
             else none
           else none
         else none

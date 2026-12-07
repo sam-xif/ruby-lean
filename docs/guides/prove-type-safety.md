@@ -119,7 +119,9 @@ The typed fragment is smaller than the model. It currently covers:
 * arithmetic, comparison and the other built-in operators on those types
 * narrowing a nilable or union type with `nil?`, `is_a?`, `===`, truthiness and
   `&&`
-* Array and Hash literals
+* Array and Hash literals, and Hash lookups, whose keys are immediates,
+  Strings, Arrays or Hashes (a key of a program's class may define its own
+  `hash`, which the checker does not yet follow)
 * top-level methods with required, optional, rest and keyword parameters, and
   recursion
 * classes, subclasses and modules; `initialize`; instance variables; instance
