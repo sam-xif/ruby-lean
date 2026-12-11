@@ -1,0 +1,5 @@
+{
+  "status": "fixed",
+  "fixed_in": "2026-12-10",
+  "note": "Symbol#inspect quoted every non-ASCII Symbol (`p :é` printed `:\"é\"`, and `{é: 1}` printed `{\"é\": 1}`) because the identifier test used Lean's ASCII-only Char.isAlpha. CRuby's rb_str_symname_p counts a non-ASCII character as an identifier character, and quotes a Symbol that is not printable as a whole; the model now counts a non-ASCII character when it is printable by the Unicode table String#inspect uses."
+}
