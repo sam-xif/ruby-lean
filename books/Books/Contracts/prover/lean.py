@@ -133,11 +133,29 @@ def export_json(program: str) -> str:
     return p.stdout
 
 
-def abstract(term: str, sentinels: list[int], names: list[str]) -> str:
-    """Replace each sentinel literal in `term` with its variable."""
-    for s, name in zip(sentinels, names, strict=True):
-        term, n = re.subn(rf"RubyCore\.Expr\.int {s}\b", f"RubyCore.Expr.int {name}", term)
-        if n == 0:
+def _literal(leaf_type: str, sentinel: str) -> str:
+    """The Lean term of a leaf's sentinel literal, as `bin/ruby-lean --lean-term` prints it."""
+    if leaf_type == "Int":
+        return f"RubyCore.Expr.int {sentinel}"
+    return f"RubyCore.Expr.str {lean_string(sentinel)}"
+
+
+def abstract(
+    term: str,
+    sentinels: list,
+    names: list[str],
+    types: list[str] | None = None,
+    required: bool = True,
+) -> str:
+    """Replace each sentinel literal in `term` with its variable. With
+    `required`, every argument must occur."""
+    types = types or ["Int"] * len(names)
+    for s, name, t in zip(sentinels, names, types, strict=True):
+        literal = _literal(t, str(s))
+        pattern = re.escape(literal) + (r"\b" if t == "Int" else "")
+        replacement = f"RubyCore.Expr.{'int' if t == 'Int' else 'str'} {name}"
+        term, n = re.subn(pattern, lambda _m, r=replacement: r, term)
+        if n == 0 and required:
             raise ContractError(f"argument `{name}` does not occur in the program's term")
     leftover = [s for s in sentinels if str(s) in term]
     if leftover:
@@ -162,9 +180,10 @@ class Header:
 
     name: str
     params: list[str]
-    sentinels: list[int]
+    sentinels: list
     text: str
     contract: dict = field(repr=False)
+    types: list[str] | None = None
 
     @property
     def module(self) -> str:
@@ -172,39 +191,69 @@ class Header:
 
     @property
     def binder(self) -> str:
-        return f"({' '.join(self.params)} : Int)" if self.params else ""
+        return binders(self.params, self.types or ["Int"] * len(self.params))
 
     def apply(self, fn: str) -> str:
+        if fn == "call":
+            return "call"
         return f"{fn} {' '.join(self.params)}".strip()
+
+
+def binders(names: list[str], types: list[str]) -> str:
+    """`(a b : Int) (s : String)`: consecutive names of one type grouped."""
+    groups: list[tuple[str, list[str]]] = []
+    for n, t in zip(names, types, strict=True):
+        if groups and groups[-1][0] == t:
+            groups[-1][1].append(n)
+        else:
+            groups.append((t, [n]))
+    return " ".join(f"({' '.join(ns)} : {t})" for t, ns in groups)
+
+
+def leaves_of(contract: dict, sentinels: list | None = None) -> list[dict]:
+    """The values a contract quantifies over. An extractor output without
+    `leaves` has one Integer per parameter."""
+    if "leaves" in contract:
+        return contract["leaves"]
+    return [
+        {"name": p, "type": "Int", "sentinel": str(s)}
+        for p, s in zip(contract["params"], sentinels or [], strict=False)
+    ]
 
 
 KINDS = ("pre", "post", "setup", "call")
 
 
-def header(contract: dict, sentinels: list[int]) -> Header:
+def header(contract: dict, sentinels: list | None = None) -> Header:
     """The Lean statement of `contract` (one entry of the extractor's output)."""
     name = contract_name(contract)
-    params = [lean_ident(p) for p in contract["params"]]
+    leaves = leaves_of(contract, sentinels)
+    params = [lean_ident(leaf["name"]) for leaf in leaves]
+    types = [leaf["type"] for leaf in leaves]
+    used = [leaf["sentinel"] for leaf in leaves]
     if len(set(params)) != len(params):
         raise ContractError("two parameters have the same Lean name")
-    used = sentinels[: len(params)]
     terms = {}
     jsons = {}
     for kind in KINDS:
         program = contract[f"{kind}_program"]
-        terms[kind] = abstract(lean_term(program), used, params)
+        terms[kind] = abstract(lean_term(program), used, params, types, required=kind != "call")
         jsons[kind] = export_json(program)
 
-    binder = f"({' '.join(params)} : Int)" if params else ""
+    binder = binders(params, types)
     args = " ".join(params)
-    concrete = " ".join(f"({s})" for s in used)
+    concrete = " ".join(
+        f"({s})" if t == "Int" else lean_string(s) for s, t in zip(used, types, strict=True)
+    )
     owner = contract["owner"]
     call = (
         f"{owner}.{contract['method']}"
         if contract["kind"] == "singleton"
         else f"{owner}#{contract['method']}"
     )
-    sig = ", ".join(f"{p}: Integer" for p in contract["params"])
+    sig = ", ".join(
+        f"{p}: {t}" for p, t in zip(contract["params"], contract.get("types") or [], strict=False)
+    )
     sig = (
         f"params({sig}).returns({contract['returns']})"
         if sig
@@ -213,11 +262,21 @@ def header(contract: dict, sentinels: list[int]) -> Header:
     forall = f"∀ {binder}, " if params else ""
 
     def app(kind: str) -> str:
-        return f"{kind} {args}".strip()
+        return "call" if kind == "call" else f"{kind} {args}".strip()
 
-    guards = "\n".join(
-        f"#guard exports {lean_string(jsons[k])} ({k + ' ' + concrete if params else k})"
-        for k in KINDS
+    def applied(kind: str) -> str:
+        return f"{kind} {concrete}" if params and kind != "call" else kind
+
+    guards = "\n".join(f"#guard exports {lean_string(jsons[k])} ({applied(k)})" for k in KINDS)
+    arguments = "\n".join(
+        f"* `{p}` is `{a}`"
+        for p, a in zip(contract["params"], contract.get("arguments") or [], strict=False)
+        if p != a
+    )
+    arguments_para = (
+        f"\nThe statement quantifies over the values the arguments are built from:\n\n{arguments}\n"
+        if arguments
+        else ""
     )
     text = f"""import Books.Contracts.Contract
 
@@ -234,7 +293,7 @@ modifies {{ {ruby_comment(contract.get("modifies_source", "[]"))} }}
 from `{os.path.basename(contract["file"])}`, line {contract["line"]}. Generated by
 `bin/prove-contracts`: the statement and the audit are the prover's, and only the
 part between them was written to prove it.
--/
+{arguments_para}-/
 namespace {module_name(name)}
 open RubyCore RubyCore.Interp Books Books.Contracts
 
@@ -272,13 +331,14 @@ def post {binder} : Expr :=
 def setup {binder} : Expr :=
 {indent(terms["setup"])}
 
-/-- The call, continued from where `setup` ends.
+/-- The call, continued from where `setup` ends. It reads the arguments `setup`
+    stored, so it is the same term for every argument.
 
 ```ruby
 {ruby_comment(contract["call_program"])}
 ```
 -/
-def call {binder} : Expr :=
+def call : Expr :=
 {indent(terms["call"])}
 
 /-! The terms are the programs: decoded from what the desugarer exports, with the
@@ -297,10 +357,12 @@ def Statement : Prop :=
 
 /-- `Statement` is `Holds` for the programs, with the arguments as one tuple. -/
 theorem holds_of_statement (h : Statement) :
-    Holds {" ".join(f"(fun (a : {_tuple_type(len(params))}) => {_apply_proj(k, len(params))})" for k in KINDS)} :=
-  fun a => h{_projs(len(params))}
+    Holds {" ".join(f"(fun ({'_' if k == 'call' or not params else 'a'} : {_tuple_type(types)}) => {_apply_proj(k, len(params))})" for k in KINDS)} :=
+  fun {"a" if params else "_"} => h{_projs(len(params))}
 """
-    return Header(name=name, params=params, sentinels=used, text=text, contract=contract)
+    return Header(
+        name=name, params=params, sentinels=used, text=text, contract=contract, types=types
+    )
 
 
 def _projections(n: int) -> list[str]:
@@ -310,12 +372,14 @@ def _projections(n: int) -> list[str]:
     return [f"a{'.2' * i}.1" for i in range(n - 1)] + [f"a{'.2' * (n - 1)}"]
 
 
-def _tuple_type(n: int) -> str:
-    return "Unit" if n == 0 else " × ".join(["Int"] * n)
+def _tuple_type(types: list[str] | int) -> str:
+    if isinstance(types, int):
+        types = ["Int"] * types
+    return "Unit" if not types else " × ".join(types)
 
 
 def _apply_proj(fn: str, n: int) -> str:
-    return " ".join([fn, *_projections(n)]) if n else fn
+    return " ".join([fn, *_projections(n)]) if n and fn != "call" else fn
 
 
 def _projs(n: int) -> str:

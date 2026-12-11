@@ -115,14 +115,22 @@ A contract is a `pre`, a `post` and a `modifies` block (each optional) on a meth
 with a Sorbet `sig`. The prover has turned it into a Lean file whose header defines
 
   * `pre a₁ … aₙ : Expr`  — the program that loads the method's definitions, binds
-    the precondition's parameters to the integer arguments, and evaluates it;
+    the precondition's parameters to the arguments, and evaluates it;
   * `post a₁ … aₙ : Expr` — the program that loads the definitions, calls the method
     on the arguments, binds the postcondition's parameters to the arguments and the
     result, and evaluates `result.is_a?(<return type>) && (<postcondition>)`;
   * `setup a₁ … aₙ : Expr` — the program that loads the definitions, stores the
     receiver in `$contract_recv__`, and ends with the `modifies` Array (`[]` when
     the method has none);
-  * `call a₁ … aₙ : Expr` — the call `$contract_recv__.m(a₁, …, aₙ)` alone;
+  * `call : Expr` — the call `$contract_recv__.m($contract_arg_0__, …)` alone,
+    reading the arguments `setup` stored in globals;
+
+`a₁ … aₙ` are the values the arguments are built from: an `Int` for an Integer
+argument, a `String` for a String argument (written as a string literal), and,
+for an instance of a class the program defines, the values its `initialize`
+takes (`Point.new(p_x, p_y)` gives `p_x p_y : Int`). The header's doc comment
+lists how each argument is built. Each program builds an argument once and
+passes that object around, so the postcondition sees what the method saw.
   * `Statement : Prop := ∀ a₁ … aₙ, Accepts (pre …) → Accepts (post …) ∧ Modifies (setup …) (call …)`.
 
 `Accepts p` means: `p`, started the way `rubycore` starts it (`start p`, on the
@@ -173,7 +181,9 @@ on a value it cannot decide (`a > b` for variables `a`, `b`).
      `Accepts.of_outcome` assembles a run with a truthy value.
   4. In the proof, decide each test from the hypotheses: `cmp_gt`, `cmp_lt`,
      `cmp_ne_lt`, `cmp_ne_gt`, `beq_int` turn the builtin forms into `decide`
-     propositions, then `simp`/`omega`. `stepN_test` replaces a test's value by
+     propositions, then `simp`/`omega`. Strings: `+` is `++` and `length` is
+     `.int ↑s.length`, so `String.length_append`, `push_cast`, then `omega`. An
+     object's accessors read back the variables it was built from. `stepN_test` replaces a test's value by
      `true` or `false`; `stepN_add` chains segments.
   5. The precondition: run `start (pre …)` the same way to its value `v` and
      use `Accepts.iff_of_runs (Runs.of_outcome …)` to turn the hypothesis

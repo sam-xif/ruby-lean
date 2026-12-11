@@ -23,7 +23,7 @@ AUDIT = (
 def contract(**kw) -> dict:
     c = {
         "owner": "Arith", "method": "sum_to", "kind": "singleton", "file": "/x/sum.rb", "line": 3,
-        "params": ["n"], "types": ["Int"], "returns": "Integer",
+        "params": ["n"], "types": ["Integer"], "returns": "Integer",
         "pre_source": "n >= 0", "post_source": "2 * t == n * (n + 1)", "invariants": [],
         "pre_program": f"n = {S[0]}\n(n >= 0\n)\n",
         "post_program": f"r = Arith.sum_to({S[0]})\nn = {S[0]}\n(r)\n", "warnings": [],
@@ -94,11 +94,14 @@ def test_header():
     assert hd.name == "ArithSumTo"
     assert hd.binder == "(n : Int)"
     assert hd.apply("post") == "post n"
-    statement = "∀ (n : Int), Accepts (pre n) → Accepts (post n) ∧ Modifies (setup n) (call n)"
+    statement = "∀ (n : Int), Accepts (pre n) → Accepts (post n) ∧ Modifies (setup n) (call)"
     assert f"def Statement : Prop :=\n  {statement}" in hd.text
-    for kind in lean.KINDS:
+    for kind in ("pre", "post", "setup"):
         assert f'#guard exports "{{\\"v\\":1}}" ({kind} ({S[0]}))' in hd.text
         assert f"(fun (a : Int) => {kind} a)" in hd.text
+    assert '#guard exports "{\\"v\\":1}" (call)' in hd.text
+    assert "(fun (_ : Int) => call)" in hd.text
+    assert "def call : Expr :=" in hd.text
     assert "fun a => h a" in hd.text
     assert "modifies { [] }" in hd.text
 
@@ -115,6 +118,49 @@ def test_header_without_arguments():
     )
     assert "returns(Integer)" in hd.text
     assert hd.binder == ""
+
+
+STR = "contract-arg-2-q7v3"
+
+
+def typed_contract():
+    leaves = [
+        {"name": "p_x", "type": "Int", "sentinel": str(S[0])},
+        {"name": "p_y", "type": "Int", "sentinel": str(S[1])},
+        {"name": "s", "type": "String", "sentinel": STR},
+    ]
+    return contract(
+        params=["p", "s"], types=["Point", "String"], leaves=leaves,
+        arguments=["Point.new(p_x, p_y)", "s"],
+    )  # fmt: skip
+
+
+def test_header_with_string_and_class_arguments():
+    term = f'RubyCore.Expr.int {S[0]} RubyCore.Expr.int {S[1]} RubyCore.Expr.str "{STR}"'
+    hd = header(typed_contract(), term)
+    assert hd.binder == "(p_x p_y : Int) (s : String)"
+    assert hd.types == ["Int", "Int", "String"]
+    assert "def pre (p_x p_y : Int) (s : String) : Expr :=" in hd.text
+    assert f'(pre ({S[0]}) ({S[1]}) "{STR}")' in hd.text
+    assert "* `p` is `Point.new(p_x, p_y)`" in hd.text
+    assert "sig { params(p: Point, s: String).returns(Integer) }" in hd.text
+    assert "(fun (a : Int × Int × String) => pre a.1 a.2.1 a.2.2)" in hd.text
+
+
+def test_binders_and_string_abstraction():
+    assert lean.binders(["a", "b", "s", "c"], ["Int", "Int", "String", "Int"]) == (
+        "(a b : Int) (s : String) (c : Int)"
+    )
+    term = f'RubyCore.Expr.str "{STR}" RubyCore.Expr.str "other"'
+    assert (
+        lean.abstract(term, [STR], ["s"], ["String"])
+        == 'RubyCore.Expr.str s RubyCore.Expr.str "other"'
+    )
+    with pytest.raises(lean.ContractError, match="survived"):
+        lean.abstract(f'RubyCore.Expr.str "{STR}" "{STR}x"', [STR], ["s"], ["String"])
+    assert lean.abstract("RubyCore.Expr.nil", [STR], ["s"], ["String"], required=False) == (
+        "RubyCore.Expr.nil"
+    )
 
 
 def test_header_with_clashing_names():
@@ -217,6 +263,21 @@ def test_inputs():
     assert two[:9] == [(a, b) for a in (0, 1, -1) for b in (0, 1, -1)]
     assert two == falsify.inputs(2, 20)
     assert falsify.instantiate(f"{S[0]} + {S[1]}", S, (4, -2)) == "4 + -2"
+
+
+def test_string_inputs():
+    cases = falsify.inputs(["String", "Int"], 6)
+    assert cases[0] == ("", 0)
+    assert all(isinstance(a, str) and isinstance(b, int) for a, b in cases)
+    assert falsify.ruby_literal('q"#{x}') == '"q\\"\\#{x}"'
+    program = f'x = "{STR}"\ny = {S[0]}\n'
+    assert falsify.instantiate(program, [STR, str(S[0])], ("a b", 5)) == 'x = "a b"\ny = 5\n'
+    with (
+        mock.patch.object(falsify, "cruby", return_value="T"),
+        mock.patch.object(falsify, "model", return_value="T"),
+    ):
+        r = falsify.falsify(typed_contract(), limit=4, jobs=1)
+    assert (r.tried, r.accepted) == (4, 4)
 
 
 def run_with(cruby, model):

@@ -15,11 +15,16 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
-from .lean import run
+from .lean import leaves_of, run
 from .paths import RUBY, RUBY_LEAN
 
 # Values small enough that a loop bounded by one finishes quickly.
 POOL = [0, 1, -1, 2, -2, 3, 5, 7, 10, -10, 64, 100, -100, 999]
+
+# Strings: empty, one character, a space, a quote and a backslash, and longer.
+STRING_POOL = ["", "a", "ab", " ", "Ruby", 'q"\\', "hello world", "zz"]
+
+POOLS = {"Int": POOL, "String": STRING_POOL}
 
 CRUBY = (
     "src = $stdin.read\n"
@@ -32,22 +37,35 @@ CRUBY = (
 )
 
 
-def inputs(arity: int, limit: int, seed: int = 0) -> list[tuple[int, ...]]:
-    """Small and boundary values first, then a random sample of the rest."""
-    if arity == 0:
+def inputs(arity: int | list[str], limit: int, seed: int = 0) -> list[tuple]:
+    """Small and boundary values first, then a random sample of the rest.
+    `arity` is a number of Integers or a list of leaf types."""
+    types = ["Int"] * arity if isinstance(arity, int) else arity
+    if not types:
         return [()]
-    every = list(itertools.product(POOL, repeat=arity))
+    pools = [POOLS[t] for t in types]
+    every = list(itertools.product(*pools))
     if len(every) <= limit:
         return every
-    head = list(itertools.product(POOL[:3], repeat=arity))
+    head = list(itertools.product(*(p[:3] for p in pools)))
     rest = [x for x in every if x not in set(head)]
     random.Random(seed).shuffle(rest)
     return (head + rest)[:limit]
 
 
-def instantiate(program: str, sentinels: list[int], args: tuple[int, ...]) -> str:
+def ruby_literal(value) -> str:
+    """`value` as Ruby source: an Integer, or a double-quoted String."""
+    if isinstance(value, str):
+        return json.dumps(value).replace("#", "\\#")
+    return str(value)
+
+
+def instantiate(program: str, sentinels: list, args: tuple) -> str:
     for s, a in zip(sentinels, args, strict=False):
-        program = program.replace(str(s), str(a))
+        if isinstance(a, str):
+            program = program.replace(f'"{s}"', ruby_literal(a))
+        else:
+            program = program.replace(str(s), str(a))
     return program
 
 
@@ -103,9 +121,12 @@ class Report:
         return "\n".join(lines)
 
 
-def falsify(contract: dict, sentinels: list[int], limit: int = 40, jobs: int = 8) -> Report:
-    arity = len(contract["params"])
-    cases = inputs(arity, limit)
+def falsify(
+    contract: dict, sentinels: list | None = None, limit: int = 40, jobs: int = 8
+) -> Report:
+    leaves = leaves_of(contract, sentinels)
+    sentinels = [leaf["sentinel"] for leaf in leaves]
+    cases = inputs([leaf["type"] for leaf in leaves], limit)
 
     def one(args):
         out = {"args": list(args)}

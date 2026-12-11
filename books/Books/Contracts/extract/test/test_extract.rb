@@ -56,13 +56,18 @@ class TestExtract < Minitest::Test
     c = r["contracts"][0]
     assert_equal %w[Power power singleton Integer], [c["owner"], c["method"], c["kind"], c["returns"]]
     assert_equal %w[b n], c["params"]
-    assert_equal %w[Int Int], c["types"]
+    assert_equal %w[Integer Integer], c["types"]
+    assert_equal(%w[b n].zip(ContractExtract::SENTINELS).map do |n, v|
+      { "name" => n, "type" => "Int", "sentinel" => v.to_s }
+    end,
+                 c["leaves"])
     assert_equal "n >= 0", c["pre_source"]
     assert_equal "r == b**n", c["post_source"]
     assert_equal [{ "line" => 13, "source" => "r.is_a?(Integer)" }], c["invariants"]
     s0, s1 = ContractExtract::SENTINELS
     assert c["pre_program"].end_with?("_b = #{s0}\nn = #{s1}\n(n >= 0\n)\n")
-    assert_includes c["post_program"], "contract_result__ = Power.power(#{s0}, #{s1})"
+    assert_includes c["post_program"], "contract_arg_0__ = #{s0}\ncontract_arg_1__ = #{s1}\n"
+    assert_includes c["post_program"], "contract_result__ = Power.power(contract_arg_0__, contract_arg_1__)"
     assert_includes c["post_program"], "(contract_result__.is_a?(Integer)) && (r == b**n\n)"
     assert_equal [{ "file" => r["files"][0], "line" => 21, "source" => "puts Power.power(2, 3)" }], r["dropped"]
   end
@@ -135,10 +140,10 @@ class TestExtract < Minitest::Test
   def test_declines
     {
       "needs a `sig`" => contract_in("pre { |x| x > 0 }\n  def self.f(x) = x", sig: ""),
-      "only Integer arguments" => contract_in("pre { |x| true }\n  def self.f(x) = x",
-                                              sig: "sig { params(x: String).returns(Integer) }"),
-      "return type String" => contract_in("pre { |x| true }\n  def self.f(x) = x",
-                                          sig: "sig { params(x: Integer).returns(String) }"),
+      "an argument may be an Integer, a String" => contract_in("pre { |x| true }\n  def self.f(x) = x",
+                                                               sig: "sig { params(x: Float).returns(Integer) }"),
+      "return type Float" => contract_in("pre { |x| true }\n  def self.f(x) = x",
+                                         sig: "sig { params(x: Integer).returns(Float) }"),
       "sig's parameters" => contract_in("pre { |x| true }\n  def self.f(y) = y"),
       "required positional" => contract_in("pre { |x| true }\n  def self.f(x = 1) = x"),
       "takes 2 parameters, expected 1" => contract_in("pre { |x, y| true }\n  def self.f(x) = x"),
@@ -183,8 +188,9 @@ class TestExtract < Minitest::Test
     s0 = ContractExtract::SENTINELS[0]
     assert_equal "[K::LOG]", c["modifies_source"]
     assert_equal %w[true true], [c["pre_source"], c["post_source"]]
-    assert c["setup_program"].end_with?("$contract_recv__ = K\n_x = #{s0}\n[K::LOG]\n"), c["setup_program"]
-    assert_equal "$contract_recv__.f(#{s0})\n", c["call_program"]
+    want = "$contract_recv__ = K\n$contract_arg_0__ = #{s0}\n_x = $contract_arg_0__\n[K::LOG]\n"
+    assert c["setup_program"].end_with?(want), c["setup_program"]
+    assert_equal "$contract_recv__.f($contract_arg_0__)\n", c["call_program"]
     refute_includes c["setup_program"], "modifies"
   end
 
@@ -199,6 +205,78 @@ class TestExtract < Minitest::Test
     assert_equal [[5]], list
   ensure
     Object.send(:remove_const, :K) if defined?(K)
+  end
+
+  GEOMETRY = <<~RUBY
+    class Point
+      extend T::Sig
+
+      sig { params(x: Integer, y: Integer).void }
+      def initialize(x, y)
+        @x = x
+        @y = y
+      end
+
+      def x = @x
+    end
+
+    class Segment
+      extend T::Sig
+
+      sig { params(from: Point, to: Point).void }
+      def initialize(from, to)
+        @from = from
+        @to = to
+      end
+
+      def from = @from
+    end
+
+    module G
+      extend T::Sig
+
+      sig { params(s: Segment, name: String).returns(Point) }
+      modifies { |s, _name| [s] }
+      post { |s, name, r| r.equal?(s.from) && name.length >= 0 }
+      def self.f(s, name) = s.from
+    end
+  RUBY
+
+  def test_string_and_class_arguments
+    c = extract("main.rb" => GEOMETRY)["contracts"][0]
+    s0, s1, s2, s3 = ContractExtract::SENTINELS
+    str = ContractExtract::STRING_SENTINELS[4]
+    assert_equal %w[Segment String], c["types"]
+    assert_equal([%w[s_from_x Int], %w[s_from_y Int], %w[s_to_x Int], %w[s_to_y Int], %w[name String]],
+                 c["leaves"].map { |l| [l["name"], l["type"]] })
+    assert_equal str, c["leaves"][4]["sentinel"]
+    assert_equal ["Segment.new(Point.new(s_from_x, s_from_y), Point.new(s_to_x, s_to_y))", "name"], c["arguments"]
+    built = "Segment.new(Point.new(#{s0}, #{s1}), Point.new(#{s2}, #{s3}))"
+    assert_includes c["post_program"], "contract_arg_0__ = #{built}\ncontract_arg_1__ = \"#{str}\"\n"
+    assert_includes c["post_program"], "s = contract_arg_0__\n"
+    assert_includes c["post_program"], "(contract_result__.is_a?(Point)) && ("
+    assert_includes c["setup_program"], "$contract_arg_0__ = #{built}\n"
+    assert c["setup_program"].end_with?("s = $contract_arg_0__\n_name = $contract_arg_1__\n[s]\n")
+  end
+
+  def test_the_postcondition_sees_the_object_the_method_received
+    c = extract("main.rb" => GEOMETRY)["contracts"][0]
+    program = c["post_program"].gsub(ContractExtract::STRING_SENTINELS[4], "hi")
+    ContractExtract::SENTINELS.first(4).each_with_index { |v, i| program = program.gsub(v.to_s, i.to_s) }
+    assert_equal true, TOPLEVEL_BINDING.dup.eval(program)
+  ensure
+    %i[Point Segment G].each { |k| Object.send(:remove_const, k) if Object.const_defined?(k, false) }
+  end
+
+  def test_class_arguments_need_a_typed_initialize
+    no_sig = "class P\n  def initialize(x); end\nend\n#{contract_in("pre { |p| true }\n  def self.f(p) = 1",
+                                                                    sig: "sig { params(p: P).returns(Integer) }")}"
+    assert_includes declined(no_sig), "P#initialize has no `sig`"
+    loop_src = "class P\n  sig { params(q: P).void }\n  def initialize(q); end\nend\n" \
+               "#{contract_in("pre { |p| true }\n  def self.f(p) = 1", sig: "sig { params(p: P).returns(Integer) }")}"
+    assert_includes declined(loop_src), "P is built from itself"
+    assert_includes declined(contract_in("pre { |x| true }\n  def self.f(x) = x",
+                                         sig: "sig { params(x: Integer).returns(Nope) }")), "return type Nope"
   end
 
   def test_modifies_defaults_to_nothing_and_self_is_the_receiver

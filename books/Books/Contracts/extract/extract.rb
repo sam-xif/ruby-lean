@@ -14,8 +14,13 @@
 #   call:  `$contract_recv__` called on the arguments, continued from where
 #          `setup` ends.
 #
-# The arguments are integer literals chosen not to occur anywhere else
-# (`SENTINELS`), so a later stage can replace them with variables.
+# Each argument is built from values a later stage quantifies over (its
+# "leaves"): an Integer or a String is one leaf, written as a literal chosen not
+# to occur anywhere else (`SENTINELS`, `STRING_SENTINELS`) so that it can be
+# replaced by a variable; an instance of a class defined in the program is
+# `K.new(…)` on leaves of its own, by the `sig` on `K#initialize`. The programs
+# store each argument once, so the method, the postcondition and the `modifies`
+# list all see the same object.
 #
 # "The definitions" is the program linked into one file: each
 # `require_relative` of a file not yet loaded is replaced by that file's
@@ -32,16 +37,19 @@ module ContractExtract
   # a program writes by hand; `extract` refuses a program that contains one.
   SENTINELS = (0...16).map { |i| 7_000_000_000_000_000_000_000_000_001 + (i * 1_000_000) }.freeze
 
+  STRING_SENTINELS = (0...16).map { |i| "contract-arg-#{i}-q7v3" }.freeze
+
   RUNTIME_MARK = "ruby-lean: contracts-runtime"
 
-  # Sorbet types an argument may have, as the Lean type it is quantified over.
-  ARG_TYPES = { "Integer" => "Int" }.freeze
+  # Sorbet types of a leaf, as the Lean type it is quantified over.
+  LEAF_TYPES = { "Integer" => "Int", "String" => "String" }.freeze
 
   # Return types, as a Ruby test of the result conjoined to the postcondition.
   RETURN_CHECKS = {
     "Integer" => "%<r>s.is_a?(Integer)",
     "T::Boolean" => "(%<r>s == true || %<r>s == false)",
-    "NilClass" => "%<r>s.nil?"
+    "NilClass" => "%<r>s.nil?",
+    "String" => "%<r>s.is_a?(String)"
   }.freeze
 
   RESULT = "contract_result__"
@@ -54,7 +62,7 @@ module ContractExtract
 
   # One contract, as the prover needs it.
   Contract = Struct.new(
-    :id, :owner, :method_name, :kind, :file, :line, :params, :types, :returns,
+    :id, :owner, :method_name, :kind, :file, :line, :params, :types, :returns, :leaves, :arguments,
     :pre_source, :post_source, :modifies_source, :invariants, :pre_program, :post_program,
     :setup_program, :call_program, :warnings,
     keyword_init: true
@@ -70,7 +78,7 @@ module ContractExtract
       {
         "entry" => entry, "files" => files, "dropped" => dropped,
         "contracts" => contracts.map(&:to_h), "declined" => declined, "definitions" => definitions,
-        "sentinels" => SENTINELS.map(&:to_s)
+        "sentinels" => SENTINELS.map(&:to_s), "string_sentinels" => STRING_SENTINELS
       }
     end
   end
@@ -214,6 +222,8 @@ module ContractExtract
       @contracts = []
       @declined = []
       @toplevel = []
+      @classes = []
+      @constructors = {}
     end
 
     def run(entry)
@@ -329,6 +339,7 @@ module ContractExtract
       case node
       when Prism::ClassNode, Prism::ModuleNode
         inner = nesting + [node.constant_path.slice]
+        @classes << inner.join("::") if node.is_a?(Prism::ClassNode)
         body = node.body.is_a?(Prism::StatementsNode) ? node.body.body : []
         pending = {}
         body.each do |stmt|
@@ -350,9 +361,13 @@ module ContractExtract
 
         pending.merge(key => stmt)
       elsif stmt.is_a?(Prism::DefNode)
+        if stmt.name == :initialize && !stmt.receiver && pending[:sig] && !in_module
+          @constructors[nesting.join("::")] = { sig: pending[:sig], def: stmt, file: path }
+        end
         if pending[:pre] || pending[:post] || pending[:modifies]
           @contracts << pending.merge(def: stmt, file: path, line: stmt.location.start_line,
-                                      name: stmt.name.to_s, owner: nesting.join("::"), in_module: in_module)
+                                      name: stmt.name.to_s, owner: nesting.join("::"), in_module: in_module,
+                                      nesting: nesting)
         end
         {}
       else
@@ -383,22 +398,24 @@ module ContractExtract
       params = method_params(defn, where)
       types, returns = read_sig(c[:sig], params, where)
       receiver = receiver_for(c, defn, where)
-      raise Unsupported, "#{where}: at most #{SENTINELS.length} arguments" if params.length > SENTINELS.length
+      leaves = []
+      args = params.zip(types).map { |name, type| arg_spec(type, name, c[:nesting], where, leaves) }
+      check = return_check(returns, c[:nesting], where)
 
       warnings = []
       pre_names, pre_body = block_parts(c[:pre], params, "pre", where, warnings)
       post_names, post_body = block_parts(c[:post], params + ["result"], "post", where, warnings)
       mod_names, mod_body = modifies_parts(c[:modifies], params, where, warnings)
-      args = SENTINELS.first(params.length)
 
       Contract.new(
         id: index, owner: c[:owner], method_name: c[:name], kind: defn.receiver ? "singleton" : "instance",
         file: c[:file], line: c[:line], params: params, types: types, returns: returns,
+        leaves: leaves, arguments: args.map { |a| display(a, leaves) },
         pre_source: pre_body, post_source: post_body, modifies_source: mod_body, invariants: invariants(defn),
         pre_program: pre_program(definitions, pre_names, args, pre_body),
-        post_program: post_program(definitions, receiver, c[:name], args, post_names, post_body, returns),
+        post_program: post_program(definitions, receiver, c[:name], args, post_names, post_body, check),
         setup_program: setup_program(definitions, receiver, mod_names, args, mod_body),
-        call_program: "#{RECEIVER}.#{c[:name]}(#{args.join(", ")})\n",
+        call_program: "#{RECEIVER}.#{c[:name]}(#{globals(args.length).join(", ")})\n",
         warnings: warnings
       )
     end
@@ -428,13 +445,56 @@ module ContractExtract
         raise Unsupported, "#{where}: the sig's parameters #{named.keys} are not the method's #{params}"
       end
 
-      types = params.map do |name|
-        ARG_TYPES.fetch(named[name]) do
-          raise Unsupported,
-                "#{where}: argument `#{name}` has type #{named[name]}; only Integer arguments are supported"
-        end
+      [params.map { |name| named[name] }, returns]
+    end
+
+    # The Ruby expression that builds an argument of `type`, adding its leaves.
+    def arg_spec(type, name, nesting, where, leaves, seen = [])
+      if (lean = LEAF_TYPES[type])
+        i = leaves.length
+        raise Unsupported, "#{where}: at most #{SENTINELS.length} argument values" if i >= SENTINELS.length
+
+        sentinel = lean == "Int" ? SENTINELS[i].to_s : STRING_SENTINELS[i]
+        leaves << { "name" => name, "type" => lean, "sentinel" => sentinel }
+        return lean == "Int" ? sentinel : %("#{sentinel}")
       end
-      [types, returns]
+
+      cls = resolve_class(type.to_s.delete_prefix("::"), nesting)
+      unless cls
+        raise Unsupported, "#{where}: argument `#{name}` has type #{type}; an argument may be an Integer, a " \
+                           "String, or an instance of a class the program defines"
+      end
+      raise Unsupported, "#{where}: #{cls} is built from itself" if seen.include?(cls)
+
+      ctor = @constructors[cls]
+      raise Unsupported, "#{where}: #{cls}#initialize has no `sig`, so there is no way to build one" unless ctor
+
+      cwhere = "#{rel(ctor[:file])}:#{ctor[:def].location.start_line}"
+      cparams = method_params(ctor[:def], cwhere)
+      ctypes, = read_sig(ctor[:sig], cparams, cwhere)
+      parts = cparams.zip(ctypes).map do |pn, pt|
+        arg_spec(pt, "#{name}_#{pn}", cls.split("::"), where, leaves, seen + [cls])
+      end
+      "#{cls}.new(#{parts.join(", ")})"
+    end
+
+    # The class `name` denotes when written inside `nesting`: Ruby's lexical
+    # lookup, innermost scope first, among the classes the program defines.
+    def resolve_class(name, nesting)
+      segments = nesting.flat_map { |n| n.split("::") }
+      segments.length.downto(0) do |i|
+        candidate = (segments.first(i) + [name]).join("::")
+        return candidate if @classes.include?(candidate)
+      end
+      nil
+    end
+
+    # An argument's expression with its leaves' names in place of the sentinels.
+    def display(expr, leaves)
+      leaves.reduce(expr) do |text, leaf|
+        literal = leaf["type"] == "Int" ? leaf["sentinel"] : %("#{leaf["sentinel"]}")
+        text.sub(literal, leaf["name"])
+      end
     end
 
     def sig_chain(call, where)
@@ -458,10 +518,6 @@ module ContractExtract
           named[assoc.key.unescaped] = assoc.value.slice
         end
       end
-      unless returns == "void" || RETURN_CHECKS.key?(returns)
-        raise Unsupported, "#{where}: return type #{returns} is not supported"
-      end
-
       [returns, named]
     end
 
@@ -503,7 +559,7 @@ module ContractExtract
       body.accept(check)
       raise Unsupported, "#{where}: the #{kind} block #{check.problems.first}" if check.problems.any?
 
-      warnings.concat(check.warnings.map { |w| "#{kind}: #{w}" })
+      warnings.concat(check.warnings.uniq.map { |w| "#{kind}: #{w}" })
       return [names, body.slice] unless allow_self
 
       [names, body, check]
@@ -539,15 +595,33 @@ module ContractExtract
       [definitions, binds(names, args), "(#{body}\n)"].reject(&:empty?).join("\n") << "\n"
     end
 
-    def post_program(definitions, receiver, name, args, names, body, returns)
-      call = "#{RESULT} = #{receiver}.#{name}(#{args.join(", ")})"
-      check = RETURN_CHECKS[returns]
+    # The Ruby test of a result's type: a builtin's, or `is_a?` a class the
+    # program defines; nil for `void`.
+    def return_check(returns, nesting, where)
+      return nil if returns == "void"
+      return RETURN_CHECKS[returns] if RETURN_CHECKS.key?(returns)
+
+      cls = resolve_class(returns.to_s.delete_prefix("::"), nesting)
+      raise Unsupported, "#{where}: return type #{returns} is not supported" unless cls
+
+      "%<r>s.is_a?(#{cls})"
+    end
+
+    def post_program(definitions, receiver, name, args, names, body, check)
+      temps = args.each_index.map { |i| "contract_arg_#{i}__" }
+      call = "#{RESULT} = #{receiver}.#{name}(#{temps.join(", ")})"
       test = check ? "(#{format(check, r: RESULT)}) && (#{body}\n)" : "(#{body}\n)"
-      [definitions, call, binds(names, args + [RESULT]), test].reject(&:empty?).join("\n") << "\n"
+      [definitions, binds(temps, args), call, binds(names, temps + [RESULT]), test]
+        .reject(&:empty?).join("\n") << "\n"
+    end
+
+    def globals(count)
+      (0...count).map { |i| "$contract_arg_#{i}__" }
     end
 
     def setup_program(definitions, receiver, names, args, list)
-      [definitions, "#{RECEIVER} = #{receiver}", binds(names, args), list].reject(&:empty?).join("\n") << "\n"
+      [definitions, "#{RECEIVER} = #{receiver}", binds(globals(args.length), args), binds(names, globals(args.length)),
+       list].reject(&:empty?).join("\n") << "\n"
     end
 
     def binds(names, values)
@@ -557,7 +631,7 @@ module ContractExtract
     def check_sentinels!
       @files.each do |f|
         text = File.binread(f)
-        hit = SENTINELS.find { |s| text.include?(s.to_s) }
+        hit = (SENTINELS.map(&:to_s) + STRING_SENTINELS).find { |s| text.include?(s) }
         raise Unsupported, "#{rel(f)} contains the literal #{hit}, which the prover reserves" if hit
       end
     end
