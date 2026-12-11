@@ -530,7 +530,7 @@ def builtinMethods : List (ObjId × List String) := [
              "compact", "uniq", "concat", "index", "eql?", "dup", "clone", "freeze", "initialize_copy",
              "initialize", "each", "each_index",
              "frozen?", "sort", "min", "max", "sum", "map", "collect"]),
-  (hashId, ["==", "[]", "[]=", "length", "size", "empty?", "key?", "has_key?",
+  (hashId, ["==", "[]", "[]=", "store", "length", "size", "empty?", "key?", "has_key?",
             "freeze", "frozen?", "each", "each_pair", "each_key", "each_value",
             "include?", "member?", "keys", "values", "delete", "fetch",
             "inspect", "to_s", "to_a", "dup", "clone", "merge", "initialize", "initialize_copy"]),

@@ -1,0 +1,9 @@
+{
+  "status": "fixed",
+  "filed_by": "hand-filed while writing the Marshal conformance programs",
+  "arm": "hand",
+  "case_id": "hash-string-key-copy",
+  "observed_then": "disagree",
+  "diff_then": "stdout: '[true, false, false]' vs '[false, true, false]'",
+  "note": "A new unfrozen String key whose class is exactly String is stored as a frozen copy (rb_hash_key_str); the model stored the key object itself. Covers Hash literals, []=, store, an already-frozen key, an existing key, a duplicated literal key, non-String keys, keyword arguments, to_h and named_captures."
+}
