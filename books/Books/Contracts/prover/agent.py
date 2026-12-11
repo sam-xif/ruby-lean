@@ -172,7 +172,15 @@ on a value it cannot decide (`a > b` for variables `a`, `b`).
      use `Accepts.iff_of_runs (Runs.of_outcome …)` to turn the hypothesis
      `Accepts (pre …)` into `Truthy v`, then `truthy_bool` and the `cmp_*`
      lemmas into arithmetic. If `pre` itself branches, a branch that ends falsy
-     contradicts the hypothesis (`Accepts.false_of_runs`).
+     contradicts the hypothesis (`Accepts.false_of_runs`). For `n >= 0`:
+
+         theorem pre_iff (n : Int) : Accepts (pre n) ↔ 0 ≤ n := by
+           rw [Accepts.iff_of_runs (Runs.of_outcome (pre_run n) (pre_done n)),
+             pre_value, truthy_bool, cmp_ne_lt, decide_eq_true_eq]
+
+     where `pre_run` is `stepN 35 … = some (after 35 …)` by `kernel_rfl`,
+     `pre_done` is `stepFn (after 35 …) = .done (outcome …).1 (outcome …).2`,
+     and `pre_value` is `(outcome …).1 = .bool (compare n 0 != .lt)`.
   6. A loop: the inductive-invariant method. Choose the loop head as a cut
      point, write the machine there as a function of the loop variables (see
      `loopHead` in `Books/FastPower/Fast/Proof.lean`: the frame that holds the
@@ -245,7 +253,7 @@ def system_prompt() -> str:
         contract=_read("books/Books/Contracts/Contract.lean"),
         exec=_read("books/Books/Lib/Exec.lean"),
         invariant=_read("books/Books/Lib/Invariant.lean"),
-        between=_read("books/Books/Contracts/prover/examples/between_proof.lean"),
+        between=_read("books/Books/Contracts/prover/examples/between.proof"),
         fast=_read("books/Books/FastPower/Fast/Proof.lean"),
     )
 
