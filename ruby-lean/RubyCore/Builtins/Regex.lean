@@ -264,8 +264,11 @@ def runRegex (bid : String) (recv : Value) (args : List Value) (m : Machine) : B
     match mdataParts? h recv with
     | some (s, caps, names) =>
       let bin := isBinaryStr h recv
+      -- each name is a fresh String inserted with `rb_hash_aset`, so the Hash
+      -- holds a frozen copy (`hashKey?`): allocate it frozen
       let (ps, m) := names.foldl (fun (acc, m) (n, i) =>
-        let (k, m) := allocStr m n
+        let (o, h) := m.heap.alloc { klass := Boot.stringId, payload := .str n, frozen := true }
+        let (k, m) := (Value.ref o, { m with heap := h })
         match caps[i]? with
         | some (some (a, b)) =>
           let (v, m) := allocStrEnc m (charSlice s a b) bin; (acc.push (k, v), m)

@@ -15,6 +15,12 @@ theorem nativeRunResult_frame (K : List Kont) (hK : ContextFree K)
       rootFrameR K (constructResult (Builtins.run bid recv args m)) := by
   rw [run_frame K bid recv args m hK.hashLockFree, constructResult_frame K hK]
 
+@[rootFrameLem] theorem hashLitNext_frame (K : List Kont) (hK : ContextFree K)
+    (m : Machine) (acc : List (Value × Value)) (rest : List (Expr × Expr)) :
+    hashLitNext (pushRootK K m) acc rest = rootFrameR K (hashLitNext m acc rest) := by
+  unfold hashLitNext
+  cases rest <;> root_native_walk K hK
+
 def applyKontView (m : Machine) (v : Value) (k : Kont) : StepResult :=
   match k with
   | .requireK feature _ =>
@@ -204,7 +210,14 @@ def applyKontView (m : Machine) (v : Value) (k : Kont) : StepResult :=
   | .kwDynKeyK valE rest kwacc recv implicit mname posArgs pblk =>
     .next (withKont m (.eval valE) (.kwDynValK v rest kwacc recv implicit mname posArgs pblk))
   | .kwDynValK key rest kwacc recv implicit mname posArgs pblk =>
-    startKwargs m recv implicit mname posArgs (kwAdd kwacc key v) rest pblk
+    -- `f(k => v)` builds its keyword Hash as a literal does: a new unfrozen
+    -- String key is stored as a frozen copy (`hashKey?`)
+    if kwacc.any (fun p => p.1.identEq key) then
+      startKwargs m recv implicit mname posArgs (kwAdd kwacc key v) rest pblk
+    else
+      match Builtins.hashKey? m.heap key with
+      | none => .unsupported Builtins.hashKeyDeclined
+      | some (key, h) => startKwargs { m with heap := h } recv implicit mname posArgs (kwAdd kwacc key v) rest pblk
   | .kwSplatK rest kwacc recv implicit mname posArgs pblk =>
     match v with
     | .ref o =>
@@ -229,16 +242,14 @@ def applyKontView (m : Machine) (v : Value) (k : Kont) : StepResult :=
     if Builtins.complexEqualityImpure m.heap 100 key ||
         acc.any (fun (k, _) => Builtins.complexEqualityImpure m.heap 100 k) then
       .unsupported "Hash literal with effectful Complex key comparison" else
-    -- duplicate keys keep first position, last value [V]
-    let acc := match acc.findIdx? (fun (k', _) => valueEql m.heap k' key) with
-      | some i => acc.set i (acc[i]!.1, v)
-      | none => acc ++ [(key, v)]
-    match rest with
-    | [] =>
-      let (hv, m) := Builtins.allocHsh m acc.toArray
-      .next (withCtl m (.value hv))
-    | (kE, vE) :: rest' =>
-      .next (withKont m (.eval kE) (.hshKeyK acc vE rest'))
+    -- duplicate keys keep first position (and first key object), last value [V];
+    -- a new unfrozen String key is stored as a frozen copy (`hashKey?`)
+    match acc.findIdx? (fun (k', _) => valueEql m.heap k' key) with
+    | some i => hashLitNext m (acc.set i (acc[i]!.1, v)) rest
+    | none =>
+      match Builtins.hashKey? m.heap key with
+      | none => .unsupported Builtins.hashKeyDeclined
+      | some (key, h) => hashLitNext { m with heap := h } (acc ++ [(key, v)]) rest
   | .jumpValK kind =>
     match kind with
     | .retK => doReturn m v

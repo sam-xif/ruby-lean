@@ -24,6 +24,10 @@
   fail a change that weakens a check: a recorded result that fell, a dropped
   check or audited theorem, a new `sorry` or lint suppression, fewer tests.
   `.github/CODEOWNERS` lists the files that define the checks.
+* A Hash stores a new, unfrozen String key as a frozen copy, as CRuby does:
+  in Hash literals, `Hash#[]=`, keyword-argument Hashes and
+  `MatchData#named_captures`. `Hash#store` is modeled. A String key with
+  instance variables or a singleton class is declined.
 
 ## 0.01
 

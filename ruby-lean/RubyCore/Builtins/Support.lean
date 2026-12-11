@@ -462,6 +462,35 @@ def dupObj (m : Machine) (o : ObjId) (keepFrozen : Bool) : Value × Machine :=
       binary := src.binary }
   (.ref o2, { m with heap := h })
 
+/-- The key a Hash stores when `k` is inserted as a **new** key (CRuby's
+    `key_stringify` for literals, `hash_aset_str` for `[]=`). An unfrozen String
+    whose class is exactly `String` is stored as a frozen copy that keeps its
+    encoding, so changing `k` later cannot move the entry: `{k => 1}.keys[0]` is
+    frozen and is not `k` [V]. A frozen String, an instance of a String subclass
+    and every other key are stored as they are. CRuby's copy drops the original's
+    instance variables and singleton class; such a key answers `none`, and the
+    caller declines. An existing key is never replaced, so callers ask only when
+    the key is new. It answers the key and the heap that holds it. CRuby's copy is also interned (`rb_fstring`), which the model
+    does not track, as for `String#-@`. -/
+def hashKey? (h : Heap) (k : Value) : Option (Value × Heap) :=
+  match k with
+  | .ref o =>
+    let src := h.get o
+    match src.payload with
+    | .str s =>
+      if src.frozen || src.klass != Boot.stringId then some (k, h)
+      else if src.eigen.isSome || !src.ivars.isEmpty then none
+      else
+        let (o2, h) :=
+          h.alloc { klass := Boot.stringId, payload := .str s, frozen := true, binary := src.binary }
+        some (.ref o2, h)
+    | _ => some (k, h)
+  | _ => some (k, h)
+
+/-- Why `hashKey?` declined. -/
+def hashKeyDeclined : String :=
+  "a String Hash key with instance variables or a singleton class (CRuby stores a copy without them)"
+
 def okStr (m : Machine) (s : String) : BRes :=
   let (v, m) := allocStr m s
   .ok v m

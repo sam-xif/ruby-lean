@@ -305,7 +305,7 @@ def runCollections (bid : String) (recv : Value) (args : List Value) (m : Machin
             | none => .ok .nil m
         | _ => .unsupported "[]"
       | _ => .unsupported "[]"
-  | "Hash#[]=" =>
+  | "Hash#[]=" | "Hash#store" =>
     match recv, args with
     | .ref o, [k, v] =>
       match (h.get o).payload with
@@ -314,10 +314,17 @@ def runCollections (bid : String) (recv : Value) (args : List Value) (m : Machin
         else if m.hashIterationActive o && !xs.any (fun (k', _) => valueEql h k' k) then
           .err Boot.runtimeErrorId "can't add a new key into hash during iteration" m
         else
-          let xs := match xs.toList.findIdx? (fun (k', _) => valueEql h k' k) with
-            | some i => xs.set! i (xs[i]!.1, v)
-            | none => xs.push (k, v)
-          .ok v { m with heap := h.set o { h.get o with payload := .hsh xs } }
+          -- an existing key keeps its object and takes the new value; a new key
+          -- is appended, an unfrozen String as a frozen copy (`hashKey?`)
+          match xs.toList.findIdx? (fun (k', _) => valueEql h k' k) with
+          | some i =>
+            let xs := xs.set! i (xs[i]!.1, v)
+            .ok v { m with heap := h.set o { h.get o with payload := .hsh xs } }
+          | none =>
+            match hashKey? h k with
+            | none => .unsupported hashKeyDeclined
+            | some (k, h) =>
+              .ok v { m with heap := h.set o { h.get o with payload := .hsh (xs.push (k, v)) } }
       | _ => .unsupported "[]="
     -- Arity is checked before the receiver's payload (CRuby's `[]=` is a C
     -- function of arity 2, so the check precedes any element handling). Dispatch
