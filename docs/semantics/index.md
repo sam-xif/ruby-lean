@@ -92,9 +92,9 @@ evaluation order:
 ## The prelude
 
 Much of Ruby's core library is written in Ruby. The model does the same:
-`ruby-lean/prelude/prelude.rb` defines `Enumerable`, `Comparable`,
+the files of `ruby-lean/prelude/core/` define `Enumerable`, `Comparable`,
 `Range#each`, `Integer#times` and about a hundred other methods in Ruby, and the
-model runs that file to build the heap every program starts on. Only what cannot
+model runs those files to build the heap every program starts on. Only what cannot
 be written in Ruby, such as integer addition or string concatenation, is a
 native builtin in `Builtins/`.
 

@@ -5,7 +5,7 @@ How the rules on the previous pages became the Lean definitions in
 
 ## `require`
 
-Core boot evaluates `prelude/prelude.rb`; optional
+Core boot evaluates the files of `prelude/core/`; optional
 feature bodies remain decoded programs until `require`. A modeled require enters
 a fresh top-level frame with `self = main`, `defmod = Object`, empty lexical
 nesting and Object as its constant fallback. The caller's locals and namespace do

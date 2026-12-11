@@ -11,7 +11,7 @@ not find them — run `make gen` (which needs Ruby) once first.
 
 | File | Produced by | From |
 |---|---|---|
-| `PreludeJson.lean` | `scripts/gen_prelude.rb` | `prelude/prelude.rb`, `prelude/features/*.rb` (desugared) |
+| `PreludeJson.lean` | `scripts/gen_prelude.rb` | `prelude/core/*.rb`, `prelude/features/*.rb` (desugared) |
 | `Prelude.lean` | `lake exe genprelude` | `PreludeJson.lean` (decoded to terms) |
 | `CRubyNames.lean` | `scripts/gen_cruby_names.rb` | the CRuby oracle's constant/method names |
 | `Unicode.lean` | `scripts/gen_unicode.rb` | the Unicode tables |
