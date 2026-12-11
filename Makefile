@@ -286,6 +286,9 @@ $(BOOTSTRAP):
 #   * every minimized reproducer of a disagreement found in the past
 #     (difftest/corpus/regressions/);
 #   * the hand-written adversarial programs (difftest/corpus/tier3/).
+#     Each of these two runs fails on any disagreement; `difftest declines` then
+#     fails if the model declines a tier-3 program or a `fixed` regression that
+#     difftest/declined-baseline.json does not record.
 CONFORMANCE_OUT := $(CURDIR)/$(STAMP)/conformance
 DIFFTEST_RUN    := cd difftest && $(UV) run difftest
 
@@ -298,6 +301,7 @@ conformance: difftest $(BOOTSTRAP) ## The model against CRuby: bootstraptest, pa
 	  if ($(DIFFTEST_RUN) $$t --sut lean --out $(CONFORMANCE_OUT)-$$name) > $(STAMP)/conformance-$$name.log 2>&1; \
 	  then echo "  $$name: the model and CRuby agree"; \
 	  else tail -40 $(STAMP)/conformance-$$name.log; echo "  $$name: DISAGREEMENT (report in $(CONFORMANCE_OUT)-$$name)"; exit 1; fi; \
+	  $(DIFFTEST_RUN) declines $$name $(CONFORMANCE_OUT)-$$name || exit 1; \
 	done
 
 # A program book proves a theorem about the model. Its check.rb runs the same
