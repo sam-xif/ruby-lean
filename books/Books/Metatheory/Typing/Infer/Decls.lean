@@ -1982,7 +1982,7 @@ def TableOk (h : Heap) : Prop :=
 
     It is excludable because the prelude installs the hook **lazily**: the
     `Object.define_singleton_method(:method_added)` in `T.__toplevel_sig`
-    (`prelude/prelude.rb:1187`) runs only when a toplevel `sig` is evaluated. A
+    (`prelude/features/sorbet-runtime.rb`) runs only when a toplevel `sig` is evaluated. A
     sig-free program therefore never has one, and `lookup` simply misses [V —
     `rfl` on the boot heap, and measured over all 105 ids at the prelude-booted one].
 

@@ -121,7 +121,7 @@ Build with `make books` (or any other `make` target) rather than a bare
     * *Syntax that can be expressed with existing core forms* is a rewrite in
       `desugar/lib/desugar.rb`. Prefer this: it adds nothing to the model.
     * *A library method that can be written in Ruby* goes in
-      `ruby-lean/prelude/prelude.rb`.
+      the file of `ruby-lean/prelude/core/` for its class.
     * *A primitive* is a builtin in `ruby-lean/RubyCore/Builtins/`.
     * *A new core form* needs a node in `desugar/lib/rubycore.rb` and
       `ruby-lean/RubyCore/Syntax.lean` (the two lists mirror each other) and a
