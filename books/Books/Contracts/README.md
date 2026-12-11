@@ -51,7 +51,8 @@ bin/prove-contracts books/Books/Contracts/examples/arith/main.rb --list
 
 ## What a proof says
 
-For a method `m` of `Owner` with integer parameters `a₁ … aₙ`
+For a method `m` of `Owner` whose arguments are built from the values `a₁ … aₙ`
+(see [Arguments](#arguments))
 ([`Contract.lean`](Contract.lean)):
 
 ```lean
@@ -88,8 +89,7 @@ call started is unchanged when it returns, unless the `modifies` list names it.
   the call terminates and raises nothing.
 - **Truthy.** A condition holds when its value is neither `nil` nor `false`, as
   in Ruby.
-- **A `sig` is required**, and gives the arguments their types. Integer
-  parameters are supported; other types are declined with a reason.
+- **A `sig` is required**, and gives the arguments their types.
 - **Frames.** Without a `modifies` block a method may change no object that
   existed before the call, the receiver included. Objects it allocates are new
   and free to change. In the block, `self` is the receiver, and constants are
@@ -105,13 +105,47 @@ Each proved contract becomes `Proved/<Owner><Method>.lean`, which builds with
 this book. It checks with `#guard` that its `pre`, `post`, `setup` and `call`
 are the exact programs `bin/ruby-lean` exports for the Ruby source, and with
 `#guard_msgs` that its theorem uses only the standard axioms.
-[`Proved/DistanceBetween.lean`](Proved/DistanceBetween.lean) and
-[`Proved/TallyDoubleAndLog.lean`](Proved/TallyDoubleAndLog.lean) are two.
+[`Proved/`](Proved/) has six: integers (`DistanceBetween`), a frame
+(`TallyDoubleAndLog`), Strings (`TextSurround`), and objects (`GeometryDot`,
+`GeometryLengthSquared`, and `GeometryShift`, which changes its argument).
 
 A frame is proved by comparing the heap before and after the call, which the
 kernel can do because the booted heap is small: `Unchanged.of_view` reduces
 `Unchanged` to an equality of two lists of objects, with those the list names
 blanked out, proved by `kernel_rfl`.
+
+## Arguments
+
+A contract quantifies over every argument it can build, from values of Lean
+types:
+
+| `sig` type | Lean variables | The argument |
+|---|---|---|
+| `Integer` | `n : Int` | the literal `n` |
+| `String` | `s : String` | the literal `"s"`, a new String |
+| a class `K` of the program | the variables of `K#initialize`'s arguments | `K.new(…)` |
+
+A class argument needs a `sig` on `K#initialize`, whose argument types are again
+from this table; a class built from itself is declined. So for
+
+```ruby
+sig { params(s: Segment).returns(Integer) }
+post { |_s, r| r >= 0 }
+def self.length_squared(s) …
+```
+
+with `Segment#initialize(from: Point, to: Point)` and `Point#initialize(x: Integer,
+y: Integer)`, the statement is for all `s_from_x s_from_y s_to_x s_to_y : Int`,
+and the argument is `Segment.new(Point.new(s_from_x, s_from_y), Point.new(s_to_x,
+s_to_y))`. That is the claim: the contract holds for every Segment those
+constructors build, not for every Segment a program could reach some other way
+(one mutated after it was built, or sharing a Point with another argument).
+
+Each program builds every argument once and passes that object on: the
+postcondition and the `modifies` list see the very object the method received,
+so a method that changes its argument can say so with `modifies { |p| [p] }`
+([`Geometry.shift`](examples/arith/lib/geometry.rb)). A result may also be an
+instance of a class of the program; the postcondition then checks `is_a?`.
 
 ## What the tool does, contract by contract
 
@@ -162,8 +196,10 @@ The Python tests use a scripted client in place of the API and do not run Lean.
 
 ## Limits
 
-- Arguments are `Integer`; results are `Integer`, `T::Boolean`, `NilClass` or
-  `void`. Parameters must be required and positional.
+- Arguments are `Integer`, `String`, or instances of the program's classes built
+  by their typed `initialize`; results are `Integer`, `String`, `T::Boolean`,
+  `NilClass`, an instance of the program's class, or `void`. Parameters must be
+  required and positional.
 - Instance methods are called on `Owner.new` with no arguments, so their owner
   must be a class whose `initialize` takes none.
 - Files are linked statically by the extractor. The model's own `require` runs

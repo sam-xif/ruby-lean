@@ -58,6 +58,44 @@ module Tally
     x * 2
   end
 end
+module Text
+  def self.surround(s, c)
+    c + s + c
+  end
+end
+class Point
+  def initialize(x, y)
+    @x = x
+    @y = y
+  end
+  def x = @x
+  def y = @y
+  def move_x(dx)
+    @x += dx
+    self
+  end
+end
+class Segment
+  def initialize(from, to)
+    @from = from
+    @to = to
+  end
+  def from = @from
+  def to = @to
+end
+module Geometry
+  def self.dot(p, q)
+    (p.x * q.x) + (p.y * q.y)
+  end
+  def self.length_squared(s)
+    dx = s.to.x - s.from.x
+    dy = s.to.y - s.from.y
+    (dx * dx) + (dy * dy)
+  end
+  def self.shift(p, dx)
+    p.move_x(dx)
+  end
+end
 a = 7000000000000000000000000001
 b = 7000000000000000000001000001
 (true
@@ -161,6 +199,181 @@ def pre (a b : Int) : Expr :=
                    "*"
                    [RubyCore.Expr.int 2]
                    none])]),
+       RubyCore.Expr.module'
+         "Text"
+         (RubyCore.Expr.defs
+           (RubyCore.Expr.self')
+           "surround"
+           [RubyCore.Param.req "s", RubyCore.Param.req "c"]
+           (RubyCore.Expr.send
+             (some (RubyCore.Expr.send
+                (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "c"))
+                "+"
+                [RubyCore.Expr.var (RubyCore.VarKind.lvar) "s"]
+                none))
+             "+"
+             [RubyCore.Expr.var (RubyCore.VarKind.lvar) "c"]
+             none)),
+       RubyCore.Expr.class'
+         "Point"
+         none
+         (RubyCore.Expr.seq
+           [RubyCore.Expr.def'
+              "initialize"
+              [RubyCore.Param.req "x", RubyCore.Param.req "y"]
+              (RubyCore.Expr.seq
+                [RubyCore.Expr.vasgn
+                   (RubyCore.VarKind.ivar)
+                   "@x"
+                   (RubyCore.Expr.var (RubyCore.VarKind.lvar) "x"),
+                 RubyCore.Expr.vasgn
+                   (RubyCore.VarKind.ivar)
+                   "@y"
+                   (RubyCore.Expr.var (RubyCore.VarKind.lvar) "y")]),
+            RubyCore.Expr.def' "x" [] (RubyCore.Expr.var (RubyCore.VarKind.ivar) "@x"),
+            RubyCore.Expr.def' "y" [] (RubyCore.Expr.var (RubyCore.VarKind.ivar) "@y"),
+            RubyCore.Expr.def'
+              "move_x"
+              [RubyCore.Param.req "dx"]
+              (RubyCore.Expr.seq
+                [RubyCore.Expr.vasgn
+                   (RubyCore.VarKind.ivar)
+                   "@x"
+                   (RubyCore.Expr.send
+                     (some (RubyCore.Expr.var (RubyCore.VarKind.ivar) "@x"))
+                     "+"
+                     [RubyCore.Expr.var (RubyCore.VarKind.lvar) "dx"]
+                     none),
+                 RubyCore.Expr.self'])]),
+       RubyCore.Expr.class'
+         "Segment"
+         none
+         (RubyCore.Expr.seq
+           [RubyCore.Expr.def'
+              "initialize"
+              [RubyCore.Param.req "from", RubyCore.Param.req "to"]
+              (RubyCore.Expr.seq
+                [RubyCore.Expr.vasgn
+                   (RubyCore.VarKind.ivar)
+                   "@from"
+                   (RubyCore.Expr.var (RubyCore.VarKind.lvar) "from"),
+                 RubyCore.Expr.vasgn
+                   (RubyCore.VarKind.ivar)
+                   "@to"
+                   (RubyCore.Expr.var (RubyCore.VarKind.lvar) "to")]),
+            RubyCore.Expr.def' "from" [] (RubyCore.Expr.var (RubyCore.VarKind.ivar) "@from"),
+            RubyCore.Expr.def' "to" [] (RubyCore.Expr.var (RubyCore.VarKind.ivar) "@to")]),
+       RubyCore.Expr.module'
+         "Geometry"
+         (RubyCore.Expr.seq
+           [RubyCore.Expr.defs
+              (RubyCore.Expr.self')
+              "dot"
+              [RubyCore.Param.req "p", RubyCore.Param.req "q"]
+              (RubyCore.Expr.send
+                (some (RubyCore.Expr.send
+                   (some (RubyCore.Expr.send
+                      (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "p"))
+                      "x"
+                      []
+                      none))
+                   "*"
+                   [RubyCore.Expr.send
+                      (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "q"))
+                      "x"
+                      []
+                      none]
+                   none))
+                "+"
+                [RubyCore.Expr.send
+                   (some (RubyCore.Expr.send
+                      (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "p"))
+                      "y"
+                      []
+                      none))
+                   "*"
+                   [RubyCore.Expr.send
+                      (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "q"))
+                      "y"
+                      []
+                      none]
+                   none]
+                none),
+            RubyCore.Expr.defs
+              (RubyCore.Expr.self')
+              "length_squared"
+              [RubyCore.Param.req "s"]
+              (RubyCore.Expr.seq
+                [RubyCore.Expr.vasgn
+                   (RubyCore.VarKind.lvar)
+                   "dx"
+                   (RubyCore.Expr.send
+                     (some (RubyCore.Expr.send
+                        (some (RubyCore.Expr.send
+                           (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "s"))
+                           "to"
+                           []
+                           none))
+                        "x"
+                        []
+                        none))
+                     "-"
+                     [RubyCore.Expr.send
+                        (some (RubyCore.Expr.send
+                           (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "s"))
+                           "from"
+                           []
+                           none))
+                        "x"
+                        []
+                        none]
+                     none),
+                 RubyCore.Expr.vasgn
+                   (RubyCore.VarKind.lvar)
+                   "dy"
+                   (RubyCore.Expr.send
+                     (some (RubyCore.Expr.send
+                        (some (RubyCore.Expr.send
+                           (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "s"))
+                           "to"
+                           []
+                           none))
+                        "y"
+                        []
+                        none))
+                     "-"
+                     [RubyCore.Expr.send
+                        (some (RubyCore.Expr.send
+                           (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "s"))
+                           "from"
+                           []
+                           none))
+                        "y"
+                        []
+                        none]
+                     none),
+                 RubyCore.Expr.send
+                   (some (RubyCore.Expr.send
+                      (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "dx"))
+                      "*"
+                      [RubyCore.Expr.var (RubyCore.VarKind.lvar) "dx"]
+                      none))
+                   "+"
+                   [RubyCore.Expr.send
+                      (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "dy"))
+                      "*"
+                      [RubyCore.Expr.var (RubyCore.VarKind.lvar) "dy"]
+                      none]
+                   none]),
+            RubyCore.Expr.defs
+              (RubyCore.Expr.self')
+              "shift"
+              [RubyCore.Param.req "p", RubyCore.Param.req "dx"]
+              (RubyCore.Expr.send
+                (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "p"))
+                "move_x"
+                [RubyCore.Expr.var (RubyCore.VarKind.lvar) "dx"]
+                none)]),
        RubyCore.Expr.vasgn
          (RubyCore.VarKind.lvar)
          "a"
@@ -210,9 +423,49 @@ module Tally
     x * 2
   end
 end
-contract_result__ = Distance.new.between(7000000000000000000000000001, 7000000000000000000001000001)
-a = 7000000000000000000000000001
-b = 7000000000000000000001000001
+module Text
+  def self.surround(s, c)
+    c + s + c
+  end
+end
+class Point
+  def initialize(x, y)
+    @x = x
+    @y = y
+  end
+  def x = @x
+  def y = @y
+  def move_x(dx)
+    @x += dx
+    self
+  end
+end
+class Segment
+  def initialize(from, to)
+    @from = from
+    @to = to
+  end
+  def from = @from
+  def to = @to
+end
+module Geometry
+  def self.dot(p, q)
+    (p.x * q.x) + (p.y * q.y)
+  end
+  def self.length_squared(s)
+    dx = s.to.x - s.from.x
+    dy = s.to.y - s.from.y
+    (dx * dx) + (dy * dy)
+  end
+  def self.shift(p, dx)
+    p.move_x(dx)
+  end
+end
+contract_arg_0__ = 7000000000000000000000000001
+contract_arg_1__ = 7000000000000000000001000001
+contract_result__ = Distance.new.between(contract_arg_0__, contract_arg_1__)
+a = contract_arg_0__
+b = contract_arg_1__
 d = contract_result__
 (contract_result__.is_a?(Integer)) && (d >= 0 && (d == a - b || d == b - a)
 )
@@ -315,23 +568,206 @@ def post (a b : Int) : Expr :=
                    "*"
                    [RubyCore.Expr.int 2]
                    none])]),
+       RubyCore.Expr.module'
+         "Text"
+         (RubyCore.Expr.defs
+           (RubyCore.Expr.self')
+           "surround"
+           [RubyCore.Param.req "s", RubyCore.Param.req "c"]
+           (RubyCore.Expr.send
+             (some (RubyCore.Expr.send
+                (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "c"))
+                "+"
+                [RubyCore.Expr.var (RubyCore.VarKind.lvar) "s"]
+                none))
+             "+"
+             [RubyCore.Expr.var (RubyCore.VarKind.lvar) "c"]
+             none)),
+       RubyCore.Expr.class'
+         "Point"
+         none
+         (RubyCore.Expr.seq
+           [RubyCore.Expr.def'
+              "initialize"
+              [RubyCore.Param.req "x", RubyCore.Param.req "y"]
+              (RubyCore.Expr.seq
+                [RubyCore.Expr.vasgn
+                   (RubyCore.VarKind.ivar)
+                   "@x"
+                   (RubyCore.Expr.var (RubyCore.VarKind.lvar) "x"),
+                 RubyCore.Expr.vasgn
+                   (RubyCore.VarKind.ivar)
+                   "@y"
+                   (RubyCore.Expr.var (RubyCore.VarKind.lvar) "y")]),
+            RubyCore.Expr.def' "x" [] (RubyCore.Expr.var (RubyCore.VarKind.ivar) "@x"),
+            RubyCore.Expr.def' "y" [] (RubyCore.Expr.var (RubyCore.VarKind.ivar) "@y"),
+            RubyCore.Expr.def'
+              "move_x"
+              [RubyCore.Param.req "dx"]
+              (RubyCore.Expr.seq
+                [RubyCore.Expr.vasgn
+                   (RubyCore.VarKind.ivar)
+                   "@x"
+                   (RubyCore.Expr.send
+                     (some (RubyCore.Expr.var (RubyCore.VarKind.ivar) "@x"))
+                     "+"
+                     [RubyCore.Expr.var (RubyCore.VarKind.lvar) "dx"]
+                     none),
+                 RubyCore.Expr.self'])]),
+       RubyCore.Expr.class'
+         "Segment"
+         none
+         (RubyCore.Expr.seq
+           [RubyCore.Expr.def'
+              "initialize"
+              [RubyCore.Param.req "from", RubyCore.Param.req "to"]
+              (RubyCore.Expr.seq
+                [RubyCore.Expr.vasgn
+                   (RubyCore.VarKind.ivar)
+                   "@from"
+                   (RubyCore.Expr.var (RubyCore.VarKind.lvar) "from"),
+                 RubyCore.Expr.vasgn
+                   (RubyCore.VarKind.ivar)
+                   "@to"
+                   (RubyCore.Expr.var (RubyCore.VarKind.lvar) "to")]),
+            RubyCore.Expr.def' "from" [] (RubyCore.Expr.var (RubyCore.VarKind.ivar) "@from"),
+            RubyCore.Expr.def' "to" [] (RubyCore.Expr.var (RubyCore.VarKind.ivar) "@to")]),
+       RubyCore.Expr.module'
+         "Geometry"
+         (RubyCore.Expr.seq
+           [RubyCore.Expr.defs
+              (RubyCore.Expr.self')
+              "dot"
+              [RubyCore.Param.req "p", RubyCore.Param.req "q"]
+              (RubyCore.Expr.send
+                (some (RubyCore.Expr.send
+                   (some (RubyCore.Expr.send
+                      (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "p"))
+                      "x"
+                      []
+                      none))
+                   "*"
+                   [RubyCore.Expr.send
+                      (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "q"))
+                      "x"
+                      []
+                      none]
+                   none))
+                "+"
+                [RubyCore.Expr.send
+                   (some (RubyCore.Expr.send
+                      (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "p"))
+                      "y"
+                      []
+                      none))
+                   "*"
+                   [RubyCore.Expr.send
+                      (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "q"))
+                      "y"
+                      []
+                      none]
+                   none]
+                none),
+            RubyCore.Expr.defs
+              (RubyCore.Expr.self')
+              "length_squared"
+              [RubyCore.Param.req "s"]
+              (RubyCore.Expr.seq
+                [RubyCore.Expr.vasgn
+                   (RubyCore.VarKind.lvar)
+                   "dx"
+                   (RubyCore.Expr.send
+                     (some (RubyCore.Expr.send
+                        (some (RubyCore.Expr.send
+                           (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "s"))
+                           "to"
+                           []
+                           none))
+                        "x"
+                        []
+                        none))
+                     "-"
+                     [RubyCore.Expr.send
+                        (some (RubyCore.Expr.send
+                           (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "s"))
+                           "from"
+                           []
+                           none))
+                        "x"
+                        []
+                        none]
+                     none),
+                 RubyCore.Expr.vasgn
+                   (RubyCore.VarKind.lvar)
+                   "dy"
+                   (RubyCore.Expr.send
+                     (some (RubyCore.Expr.send
+                        (some (RubyCore.Expr.send
+                           (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "s"))
+                           "to"
+                           []
+                           none))
+                        "y"
+                        []
+                        none))
+                     "-"
+                     [RubyCore.Expr.send
+                        (some (RubyCore.Expr.send
+                           (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "s"))
+                           "from"
+                           []
+                           none))
+                        "y"
+                        []
+                        none]
+                     none),
+                 RubyCore.Expr.send
+                   (some (RubyCore.Expr.send
+                      (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "dx"))
+                      "*"
+                      [RubyCore.Expr.var (RubyCore.VarKind.lvar) "dx"]
+                      none))
+                   "+"
+                   [RubyCore.Expr.send
+                      (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "dy"))
+                      "*"
+                      [RubyCore.Expr.var (RubyCore.VarKind.lvar) "dy"]
+                      none]
+                   none]),
+            RubyCore.Expr.defs
+              (RubyCore.Expr.self')
+              "shift"
+              [RubyCore.Param.req "p", RubyCore.Param.req "dx"]
+              (RubyCore.Expr.send
+                (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "p"))
+                "move_x"
+                [RubyCore.Expr.var (RubyCore.VarKind.lvar) "dx"]
+                none)]),
+       RubyCore.Expr.vasgn
+         (RubyCore.VarKind.lvar)
+         "contract_arg_0__"
+         (RubyCore.Expr.int a),
+       RubyCore.Expr.vasgn
+         (RubyCore.VarKind.lvar)
+         "contract_arg_1__"
+         (RubyCore.Expr.int b),
        RubyCore.Expr.vasgn
          (RubyCore.VarKind.lvar)
          "contract_result__"
          (RubyCore.Expr.send
            (some (RubyCore.Expr.send (some (RubyCore.Expr.const "Distance")) "new" [] none))
            "between"
-           [RubyCore.Expr.int a,
-            RubyCore.Expr.int b]
+           [RubyCore.Expr.var (RubyCore.VarKind.lvar) "contract_arg_0__",
+            RubyCore.Expr.var (RubyCore.VarKind.lvar) "contract_arg_1__"]
            none),
        RubyCore.Expr.vasgn
          (RubyCore.VarKind.lvar)
          "a"
-         (RubyCore.Expr.int a),
+         (RubyCore.Expr.var (RubyCore.VarKind.lvar) "contract_arg_0__"),
        RubyCore.Expr.vasgn
          (RubyCore.VarKind.lvar)
          "b"
-         (RubyCore.Expr.int b),
+         (RubyCore.Expr.var (RubyCore.VarKind.lvar) "contract_arg_1__"),
        RubyCore.Expr.vasgn
          (RubyCore.VarKind.lvar)
          "d"
@@ -424,9 +860,49 @@ module Tally
     x * 2
   end
 end
+module Text
+  def self.surround(s, c)
+    c + s + c
+  end
+end
+class Point
+  def initialize(x, y)
+    @x = x
+    @y = y
+  end
+  def x = @x
+  def y = @y
+  def move_x(dx)
+    @x += dx
+    self
+  end
+end
+class Segment
+  def initialize(from, to)
+    @from = from
+    @to = to
+  end
+  def from = @from
+  def to = @to
+end
+module Geometry
+  def self.dot(p, q)
+    (p.x * q.x) + (p.y * q.y)
+  end
+  def self.length_squared(s)
+    dx = s.to.x - s.from.x
+    dy = s.to.y - s.from.y
+    (dx * dx) + (dy * dy)
+  end
+  def self.shift(p, dx)
+    p.move_x(dx)
+  end
+end
 $contract_recv__ = Distance.new
-a = 7000000000000000000000000001
-b = 7000000000000000000001000001
+$contract_arg_0__ = 7000000000000000000000000001
+$contract_arg_1__ = 7000000000000000000001000001
+a = $contract_arg_0__
+b = $contract_arg_1__
 []
 ```
 -/
@@ -527,41 +1003,226 @@ def setup (a b : Int) : Expr :=
                    "*"
                    [RubyCore.Expr.int 2]
                    none])]),
+       RubyCore.Expr.module'
+         "Text"
+         (RubyCore.Expr.defs
+           (RubyCore.Expr.self')
+           "surround"
+           [RubyCore.Param.req "s", RubyCore.Param.req "c"]
+           (RubyCore.Expr.send
+             (some (RubyCore.Expr.send
+                (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "c"))
+                "+"
+                [RubyCore.Expr.var (RubyCore.VarKind.lvar) "s"]
+                none))
+             "+"
+             [RubyCore.Expr.var (RubyCore.VarKind.lvar) "c"]
+             none)),
+       RubyCore.Expr.class'
+         "Point"
+         none
+         (RubyCore.Expr.seq
+           [RubyCore.Expr.def'
+              "initialize"
+              [RubyCore.Param.req "x", RubyCore.Param.req "y"]
+              (RubyCore.Expr.seq
+                [RubyCore.Expr.vasgn
+                   (RubyCore.VarKind.ivar)
+                   "@x"
+                   (RubyCore.Expr.var (RubyCore.VarKind.lvar) "x"),
+                 RubyCore.Expr.vasgn
+                   (RubyCore.VarKind.ivar)
+                   "@y"
+                   (RubyCore.Expr.var (RubyCore.VarKind.lvar) "y")]),
+            RubyCore.Expr.def' "x" [] (RubyCore.Expr.var (RubyCore.VarKind.ivar) "@x"),
+            RubyCore.Expr.def' "y" [] (RubyCore.Expr.var (RubyCore.VarKind.ivar) "@y"),
+            RubyCore.Expr.def'
+              "move_x"
+              [RubyCore.Param.req "dx"]
+              (RubyCore.Expr.seq
+                [RubyCore.Expr.vasgn
+                   (RubyCore.VarKind.ivar)
+                   "@x"
+                   (RubyCore.Expr.send
+                     (some (RubyCore.Expr.var (RubyCore.VarKind.ivar) "@x"))
+                     "+"
+                     [RubyCore.Expr.var (RubyCore.VarKind.lvar) "dx"]
+                     none),
+                 RubyCore.Expr.self'])]),
+       RubyCore.Expr.class'
+         "Segment"
+         none
+         (RubyCore.Expr.seq
+           [RubyCore.Expr.def'
+              "initialize"
+              [RubyCore.Param.req "from", RubyCore.Param.req "to"]
+              (RubyCore.Expr.seq
+                [RubyCore.Expr.vasgn
+                   (RubyCore.VarKind.ivar)
+                   "@from"
+                   (RubyCore.Expr.var (RubyCore.VarKind.lvar) "from"),
+                 RubyCore.Expr.vasgn
+                   (RubyCore.VarKind.ivar)
+                   "@to"
+                   (RubyCore.Expr.var (RubyCore.VarKind.lvar) "to")]),
+            RubyCore.Expr.def' "from" [] (RubyCore.Expr.var (RubyCore.VarKind.ivar) "@from"),
+            RubyCore.Expr.def' "to" [] (RubyCore.Expr.var (RubyCore.VarKind.ivar) "@to")]),
+       RubyCore.Expr.module'
+         "Geometry"
+         (RubyCore.Expr.seq
+           [RubyCore.Expr.defs
+              (RubyCore.Expr.self')
+              "dot"
+              [RubyCore.Param.req "p", RubyCore.Param.req "q"]
+              (RubyCore.Expr.send
+                (some (RubyCore.Expr.send
+                   (some (RubyCore.Expr.send
+                      (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "p"))
+                      "x"
+                      []
+                      none))
+                   "*"
+                   [RubyCore.Expr.send
+                      (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "q"))
+                      "x"
+                      []
+                      none]
+                   none))
+                "+"
+                [RubyCore.Expr.send
+                   (some (RubyCore.Expr.send
+                      (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "p"))
+                      "y"
+                      []
+                      none))
+                   "*"
+                   [RubyCore.Expr.send
+                      (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "q"))
+                      "y"
+                      []
+                      none]
+                   none]
+                none),
+            RubyCore.Expr.defs
+              (RubyCore.Expr.self')
+              "length_squared"
+              [RubyCore.Param.req "s"]
+              (RubyCore.Expr.seq
+                [RubyCore.Expr.vasgn
+                   (RubyCore.VarKind.lvar)
+                   "dx"
+                   (RubyCore.Expr.send
+                     (some (RubyCore.Expr.send
+                        (some (RubyCore.Expr.send
+                           (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "s"))
+                           "to"
+                           []
+                           none))
+                        "x"
+                        []
+                        none))
+                     "-"
+                     [RubyCore.Expr.send
+                        (some (RubyCore.Expr.send
+                           (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "s"))
+                           "from"
+                           []
+                           none))
+                        "x"
+                        []
+                        none]
+                     none),
+                 RubyCore.Expr.vasgn
+                   (RubyCore.VarKind.lvar)
+                   "dy"
+                   (RubyCore.Expr.send
+                     (some (RubyCore.Expr.send
+                        (some (RubyCore.Expr.send
+                           (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "s"))
+                           "to"
+                           []
+                           none))
+                        "y"
+                        []
+                        none))
+                     "-"
+                     [RubyCore.Expr.send
+                        (some (RubyCore.Expr.send
+                           (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "s"))
+                           "from"
+                           []
+                           none))
+                        "y"
+                        []
+                        none]
+                     none),
+                 RubyCore.Expr.send
+                   (some (RubyCore.Expr.send
+                      (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "dx"))
+                      "*"
+                      [RubyCore.Expr.var (RubyCore.VarKind.lvar) "dx"]
+                      none))
+                   "+"
+                   [RubyCore.Expr.send
+                      (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "dy"))
+                      "*"
+                      [RubyCore.Expr.var (RubyCore.VarKind.lvar) "dy"]
+                      none]
+                   none]),
+            RubyCore.Expr.defs
+              (RubyCore.Expr.self')
+              "shift"
+              [RubyCore.Param.req "p", RubyCore.Param.req "dx"]
+              (RubyCore.Expr.send
+                (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "p"))
+                "move_x"
+                [RubyCore.Expr.var (RubyCore.VarKind.lvar) "dx"]
+                none)]),
        RubyCore.Expr.vasgn
          (RubyCore.VarKind.gvar)
          "$contract_recv__"
          (RubyCore.Expr.send (some (RubyCore.Expr.const "Distance")) "new" [] none),
        RubyCore.Expr.vasgn
+         (RubyCore.VarKind.gvar)
+         "$contract_arg_0__"
+         (RubyCore.Expr.int a),
+       RubyCore.Expr.vasgn
+         (RubyCore.VarKind.gvar)
+         "$contract_arg_1__"
+         (RubyCore.Expr.int b),
+       RubyCore.Expr.vasgn
          (RubyCore.VarKind.lvar)
          "a"
-         (RubyCore.Expr.int a),
+         (RubyCore.Expr.var (RubyCore.VarKind.gvar) "$contract_arg_0__"),
        RubyCore.Expr.vasgn
          (RubyCore.VarKind.lvar)
          "b"
-         (RubyCore.Expr.int b),
+         (RubyCore.Expr.var (RubyCore.VarKind.gvar) "$contract_arg_1__"),
        RubyCore.Expr.array []]
 
-/-- The call, continued from where `setup` ends.
+/-- The call, continued from where `setup` ends. It reads the arguments `setup`
+    stored, so it is the same term for every argument.
 
 ```ruby
-$contract_recv__.between(7000000000000000000000000001, 7000000000000000000001000001)
+$contract_recv__.between($contract_arg_0__, $contract_arg_1__)
 ```
 -/
-def call (a b : Int) : Expr :=
+def call : Expr :=
   RubyCore.Expr.send
       (some (RubyCore.Expr.var (RubyCore.VarKind.gvar) "$contract_recv__"))
       "between"
-      [RubyCore.Expr.int a, RubyCore.Expr.int b]
+      [RubyCore.Expr.var (RubyCore.VarKind.gvar) "$contract_arg_0__",
+       RubyCore.Expr.var (RubyCore.VarKind.gvar) "$contract_arg_1__"]
       none
 
 /-! The terms are the programs: decoded from what the desugarer exports, with the
 arguments at the literals the prover chose, they are `pre`, `post`, `setup` and
 `call`. -/
 
-#guard exports "{\"v\":5,\"ast\":[\"seq\",[\"module\",\"Arith\",[\"defs\",[\"self\"],\"clamp\",[[\"preq\",\"x\"],[\"preq\",\"lo\"],[\"preq\",\"hi\"]],[\"if\",[\"send\",[\"var\",\"local\",\"x\"],\"<\",[[\"var\",\"local\",\"lo\"]],null],[\"var\",\"local\",\"lo\"],[\"if\",[\"send\",[\"var\",\"local\",\"x\"],\">\",[[\"var\",\"local\",\"hi\"]],null],[\"var\",\"local\",\"hi\"],[\"var\",\"local\",\"x\"]]]]],[\"module\",\"Arith\",[\"defs\",[\"self\"],\"sum_to\",[[\"preq\",\"n\"]],[\"seq\",[\"vasgn\",\"local\",\"total\",[\"int\",0]],[\"vasgn\",\"local\",\"i\",[\"int\",0]],[\"while\",[\"send\",[\"var\",\"local\",\"i\"],\"<\",[[\"var\",\"local\",\"n\"]],null],[\"seq\",[\"vasgn\",\"local\",\"i\",[\"send\",[\"var\",\"local\",\"i\"],\"+\",[[\"int\",1]],null]],[\"vasgn\",\"local\",\"total\",[\"send\",[\"var\",\"local\",\"total\"],\"+\",[[\"var\",\"local\",\"i\"]],null]]]],[\"var\",\"local\",\"total\"]]]],[\"class\",\"Distance\",null,[\"def\",\"between\",[[\"preq\",\"a\"],[\"preq\",\"b\"]],[\"if\",[\"send\",[\"var\",\"local\",\"a\"],\">\",[[\"var\",\"local\",\"b\"]],null],[\"send\",[\"var\",\"local\",\"a\"],\"-\",[[\"var\",\"local\",\"b\"]],null],[\"send\",[\"var\",\"local\",\"b\"],\"-\",[[\"var\",\"local\",\"a\"]],null]]]],[\"module\",\"Tally\",[\"seq\",[\"casgn\",\"LOG\",[\"array\",[]]],[\"defs\",[\"self\"],\"double_and_log\",[[\"preq\",\"x\"]],[\"seq\",[\"send\",[\"const\",\"LOG\"],\"push\",[[\"var\",\"local\",\"x\"]],null],[\"send\",[\"var\",\"local\",\"x\"],\"*\",[[\"int\",2]],null]]]]],[\"vasgn\",\"local\",\"a\",[\"int\",7000000000000000000000000001]],[\"vasgn\",\"local\",\"b\",[\"int\",7000000000000000000001000001]],[\"true\"]]}\n" (pre (7000000000000000000000000001) (7000000000000000000001000001))
-#guard exports "{\"v\":5,\"ast\":[\"seq\",[\"module\",\"Arith\",[\"defs\",[\"self\"],\"clamp\",[[\"preq\",\"x\"],[\"preq\",\"lo\"],[\"preq\",\"hi\"]],[\"if\",[\"send\",[\"var\",\"local\",\"x\"],\"<\",[[\"var\",\"local\",\"lo\"]],null],[\"var\",\"local\",\"lo\"],[\"if\",[\"send\",[\"var\",\"local\",\"x\"],\">\",[[\"var\",\"local\",\"hi\"]],null],[\"var\",\"local\",\"hi\"],[\"var\",\"local\",\"x\"]]]]],[\"module\",\"Arith\",[\"defs\",[\"self\"],\"sum_to\",[[\"preq\",\"n\"]],[\"seq\",[\"vasgn\",\"local\",\"total\",[\"int\",0]],[\"vasgn\",\"local\",\"i\",[\"int\",0]],[\"while\",[\"send\",[\"var\",\"local\",\"i\"],\"<\",[[\"var\",\"local\",\"n\"]],null],[\"seq\",[\"vasgn\",\"local\",\"i\",[\"send\",[\"var\",\"local\",\"i\"],\"+\",[[\"int\",1]],null]],[\"vasgn\",\"local\",\"total\",[\"send\",[\"var\",\"local\",\"total\"],\"+\",[[\"var\",\"local\",\"i\"]],null]]]],[\"var\",\"local\",\"total\"]]]],[\"class\",\"Distance\",null,[\"def\",\"between\",[[\"preq\",\"a\"],[\"preq\",\"b\"]],[\"if\",[\"send\",[\"var\",\"local\",\"a\"],\">\",[[\"var\",\"local\",\"b\"]],null],[\"send\",[\"var\",\"local\",\"a\"],\"-\",[[\"var\",\"local\",\"b\"]],null],[\"send\",[\"var\",\"local\",\"b\"],\"-\",[[\"var\",\"local\",\"a\"]],null]]]],[\"module\",\"Tally\",[\"seq\",[\"casgn\",\"LOG\",[\"array\",[]]],[\"defs\",[\"self\"],\"double_and_log\",[[\"preq\",\"x\"]],[\"seq\",[\"send\",[\"const\",\"LOG\"],\"push\",[[\"var\",\"local\",\"x\"]],null],[\"send\",[\"var\",\"local\",\"x\"],\"*\",[[\"int\",2]],null]]]]],[\"vasgn\",\"local\",\"contract_result__\",[\"send\",[\"send\",[\"const\",\"Distance\"],\"new\",[],null],\"between\",[[\"int\",7000000000000000000000000001],[\"int\",7000000000000000000001000001]],null]],[\"vasgn\",\"local\",\"a\",[\"int\",7000000000000000000000000001]],[\"vasgn\",\"local\",\"b\",[\"int\",7000000000000000000001000001]],[\"vasgn\",\"local\",\"d\",[\"var\",\"local\",\"contract_result__\"]],[\"seq\",[\"vasgn\",\"local\",\"__dt_t3\",[\"send\",[\"var\",\"local\",\"contract_result__\"],\"is_a?\",[[\"const\",\"Integer\"]],null]],[\"if\",[\"var\",\"local\",\"__dt_t3\"],[\"seq\",[\"vasgn\",\"local\",\"__dt_t2\",[\"send\",[\"var\",\"local\",\"d\"],\">=\",[[\"int\",0]],null]],[\"if\",[\"var\",\"local\",\"__dt_t2\"],[\"seq\",[\"vasgn\",\"local\",\"__dt_t1\",[\"send\",[\"var\",\"local\",\"d\"],\"==\",[[\"send\",[\"var\",\"local\",\"a\"],\"-\",[[\"var\",\"local\",\"b\"]],null]],null]],[\"if\",[\"var\",\"local\",\"__dt_t1\"],[\"var\",\"local\",\"__dt_t1\"],[\"send\",[\"var\",\"local\",\"d\"],\"==\",[[\"send\",[\"var\",\"local\",\"b\"],\"-\",[[\"var\",\"local\",\"a\"]],null]],null]]],[\"var\",\"local\",\"__dt_t2\"]]],[\"var\",\"local\",\"__dt_t3\"]]]]}\n" (post (7000000000000000000000000001) (7000000000000000000001000001))
-#guard exports "{\"v\":5,\"ast\":[\"seq\",[\"module\",\"Arith\",[\"defs\",[\"self\"],\"clamp\",[[\"preq\",\"x\"],[\"preq\",\"lo\"],[\"preq\",\"hi\"]],[\"if\",[\"send\",[\"var\",\"local\",\"x\"],\"<\",[[\"var\",\"local\",\"lo\"]],null],[\"var\",\"local\",\"lo\"],[\"if\",[\"send\",[\"var\",\"local\",\"x\"],\">\",[[\"var\",\"local\",\"hi\"]],null],[\"var\",\"local\",\"hi\"],[\"var\",\"local\",\"x\"]]]]],[\"module\",\"Arith\",[\"defs\",[\"self\"],\"sum_to\",[[\"preq\",\"n\"]],[\"seq\",[\"vasgn\",\"local\",\"total\",[\"int\",0]],[\"vasgn\",\"local\",\"i\",[\"int\",0]],[\"while\",[\"send\",[\"var\",\"local\",\"i\"],\"<\",[[\"var\",\"local\",\"n\"]],null],[\"seq\",[\"vasgn\",\"local\",\"i\",[\"send\",[\"var\",\"local\",\"i\"],\"+\",[[\"int\",1]],null]],[\"vasgn\",\"local\",\"total\",[\"send\",[\"var\",\"local\",\"total\"],\"+\",[[\"var\",\"local\",\"i\"]],null]]]],[\"var\",\"local\",\"total\"]]]],[\"class\",\"Distance\",null,[\"def\",\"between\",[[\"preq\",\"a\"],[\"preq\",\"b\"]],[\"if\",[\"send\",[\"var\",\"local\",\"a\"],\">\",[[\"var\",\"local\",\"b\"]],null],[\"send\",[\"var\",\"local\",\"a\"],\"-\",[[\"var\",\"local\",\"b\"]],null],[\"send\",[\"var\",\"local\",\"b\"],\"-\",[[\"var\",\"local\",\"a\"]],null]]]],[\"module\",\"Tally\",[\"seq\",[\"casgn\",\"LOG\",[\"array\",[]]],[\"defs\",[\"self\"],\"double_and_log\",[[\"preq\",\"x\"]],[\"seq\",[\"send\",[\"const\",\"LOG\"],\"push\",[[\"var\",\"local\",\"x\"]],null],[\"send\",[\"var\",\"local\",\"x\"],\"*\",[[\"int\",2]],null]]]]],[\"vasgn\",\"gvar\",\"$contract_recv__\",[\"send\",[\"const\",\"Distance\"],\"new\",[],null]],[\"vasgn\",\"local\",\"a\",[\"int\",7000000000000000000000000001]],[\"vasgn\",\"local\",\"b\",[\"int\",7000000000000000000001000001]],[\"array\",[]]]}\n" (setup (7000000000000000000000000001) (7000000000000000000001000001))
-#guard exports "{\"v\":5,\"ast\":[\"send\",[\"var\",\"gvar\",\"$contract_recv__\"],\"between\",[[\"int\",7000000000000000000000000001],[\"int\",7000000000000000000001000001]],null]}\n" (call (7000000000000000000000000001) (7000000000000000000001000001))
+#guard exports "{\"v\":5,\"ast\":[\"seq\",[\"module\",\"Arith\",[\"defs\",[\"self\"],\"clamp\",[[\"preq\",\"x\"],[\"preq\",\"lo\"],[\"preq\",\"hi\"]],[\"if\",[\"send\",[\"var\",\"local\",\"x\"],\"<\",[[\"var\",\"local\",\"lo\"]],null],[\"var\",\"local\",\"lo\"],[\"if\",[\"send\",[\"var\",\"local\",\"x\"],\">\",[[\"var\",\"local\",\"hi\"]],null],[\"var\",\"local\",\"hi\"],[\"var\",\"local\",\"x\"]]]]],[\"module\",\"Arith\",[\"defs\",[\"self\"],\"sum_to\",[[\"preq\",\"n\"]],[\"seq\",[\"vasgn\",\"local\",\"total\",[\"int\",0]],[\"vasgn\",\"local\",\"i\",[\"int\",0]],[\"while\",[\"send\",[\"var\",\"local\",\"i\"],\"<\",[[\"var\",\"local\",\"n\"]],null],[\"seq\",[\"vasgn\",\"local\",\"i\",[\"send\",[\"var\",\"local\",\"i\"],\"+\",[[\"int\",1]],null]],[\"vasgn\",\"local\",\"total\",[\"send\",[\"var\",\"local\",\"total\"],\"+\",[[\"var\",\"local\",\"i\"]],null]]]],[\"var\",\"local\",\"total\"]]]],[\"class\",\"Distance\",null,[\"def\",\"between\",[[\"preq\",\"a\"],[\"preq\",\"b\"]],[\"if\",[\"send\",[\"var\",\"local\",\"a\"],\">\",[[\"var\",\"local\",\"b\"]],null],[\"send\",[\"var\",\"local\",\"a\"],\"-\",[[\"var\",\"local\",\"b\"]],null],[\"send\",[\"var\",\"local\",\"b\"],\"-\",[[\"var\",\"local\",\"a\"]],null]]]],[\"module\",\"Tally\",[\"seq\",[\"casgn\",\"LOG\",[\"array\",[]]],[\"defs\",[\"self\"],\"double_and_log\",[[\"preq\",\"x\"]],[\"seq\",[\"send\",[\"const\",\"LOG\"],\"push\",[[\"var\",\"local\",\"x\"]],null],[\"send\",[\"var\",\"local\",\"x\"],\"*\",[[\"int\",2]],null]]]]],[\"module\",\"Text\",[\"defs\",[\"self\"],\"surround\",[[\"preq\",\"s\"],[\"preq\",\"c\"]],[\"send\",[\"send\",[\"var\",\"local\",\"c\"],\"+\",[[\"var\",\"local\",\"s\"]],null],\"+\",[[\"var\",\"local\",\"c\"]],null]]],[\"class\",\"Point\",null,[\"seq\",[\"def\",\"initialize\",[[\"preq\",\"x\"],[\"preq\",\"y\"]],[\"seq\",[\"vasgn\",\"ivar\",\"@x\",[\"var\",\"local\",\"x\"]],[\"vasgn\",\"ivar\",\"@y\",[\"var\",\"local\",\"y\"]]]],[\"def\",\"x\",[],[\"var\",\"ivar\",\"@x\"]],[\"def\",\"y\",[],[\"var\",\"ivar\",\"@y\"]],[\"def\",\"move_x\",[[\"preq\",\"dx\"]],[\"seq\",[\"vasgn\",\"ivar\",\"@x\",[\"send\",[\"var\",\"ivar\",\"@x\"],\"+\",[[\"var\",\"local\",\"dx\"]],null]],[\"self\"]]]]],[\"class\",\"Segment\",null,[\"seq\",[\"def\",\"initialize\",[[\"preq\",\"from\"],[\"preq\",\"to\"]],[\"seq\",[\"vasgn\",\"ivar\",\"@from\",[\"var\",\"local\",\"from\"]],[\"vasgn\",\"ivar\",\"@to\",[\"var\",\"local\",\"to\"]]]],[\"def\",\"from\",[],[\"var\",\"ivar\",\"@from\"]],[\"def\",\"to\",[],[\"var\",\"ivar\",\"@to\"]]]],[\"module\",\"Geometry\",[\"seq\",[\"defs\",[\"self\"],\"dot\",[[\"preq\",\"p\"],[\"preq\",\"q\"]],[\"send\",[\"send\",[\"send\",[\"var\",\"local\",\"p\"],\"x\",[],null],\"*\",[[\"send\",[\"var\",\"local\",\"q\"],\"x\",[],null]],null],\"+\",[[\"send\",[\"send\",[\"var\",\"local\",\"p\"],\"y\",[],null],\"*\",[[\"send\",[\"var\",\"local\",\"q\"],\"y\",[],null]],null]],null]],[\"defs\",[\"self\"],\"length_squared\",[[\"preq\",\"s\"]],[\"seq\",[\"vasgn\",\"local\",\"dx\",[\"send\",[\"send\",[\"send\",[\"var\",\"local\",\"s\"],\"to\",[],null],\"x\",[],null],\"-\",[[\"send\",[\"send\",[\"var\",\"local\",\"s\"],\"from\",[],null],\"x\",[],null]],null]],[\"vasgn\",\"local\",\"dy\",[\"send\",[\"send\",[\"send\",[\"var\",\"local\",\"s\"],\"to\",[],null],\"y\",[],null],\"-\",[[\"send\",[\"send\",[\"var\",\"local\",\"s\"],\"from\",[],null],\"y\",[],null]],null]],[\"send\",[\"send\",[\"var\",\"local\",\"dx\"],\"*\",[[\"var\",\"local\",\"dx\"]],null],\"+\",[[\"send\",[\"var\",\"local\",\"dy\"],\"*\",[[\"var\",\"local\",\"dy\"]],null]],null]]],[\"defs\",[\"self\"],\"shift\",[[\"preq\",\"p\"],[\"preq\",\"dx\"]],[\"send\",[\"var\",\"local\",\"p\"],\"move_x\",[[\"var\",\"local\",\"dx\"]],null]]]],[\"vasgn\",\"local\",\"a\",[\"int\",7000000000000000000000000001]],[\"vasgn\",\"local\",\"b\",[\"int\",7000000000000000000001000001]],[\"true\"]]}\n" (pre (7000000000000000000000000001) (7000000000000000000001000001))
+#guard exports "{\"v\":5,\"ast\":[\"seq\",[\"module\",\"Arith\",[\"defs\",[\"self\"],\"clamp\",[[\"preq\",\"x\"],[\"preq\",\"lo\"],[\"preq\",\"hi\"]],[\"if\",[\"send\",[\"var\",\"local\",\"x\"],\"<\",[[\"var\",\"local\",\"lo\"]],null],[\"var\",\"local\",\"lo\"],[\"if\",[\"send\",[\"var\",\"local\",\"x\"],\">\",[[\"var\",\"local\",\"hi\"]],null],[\"var\",\"local\",\"hi\"],[\"var\",\"local\",\"x\"]]]]],[\"module\",\"Arith\",[\"defs\",[\"self\"],\"sum_to\",[[\"preq\",\"n\"]],[\"seq\",[\"vasgn\",\"local\",\"total\",[\"int\",0]],[\"vasgn\",\"local\",\"i\",[\"int\",0]],[\"while\",[\"send\",[\"var\",\"local\",\"i\"],\"<\",[[\"var\",\"local\",\"n\"]],null],[\"seq\",[\"vasgn\",\"local\",\"i\",[\"send\",[\"var\",\"local\",\"i\"],\"+\",[[\"int\",1]],null]],[\"vasgn\",\"local\",\"total\",[\"send\",[\"var\",\"local\",\"total\"],\"+\",[[\"var\",\"local\",\"i\"]],null]]]],[\"var\",\"local\",\"total\"]]]],[\"class\",\"Distance\",null,[\"def\",\"between\",[[\"preq\",\"a\"],[\"preq\",\"b\"]],[\"if\",[\"send\",[\"var\",\"local\",\"a\"],\">\",[[\"var\",\"local\",\"b\"]],null],[\"send\",[\"var\",\"local\",\"a\"],\"-\",[[\"var\",\"local\",\"b\"]],null],[\"send\",[\"var\",\"local\",\"b\"],\"-\",[[\"var\",\"local\",\"a\"]],null]]]],[\"module\",\"Tally\",[\"seq\",[\"casgn\",\"LOG\",[\"array\",[]]],[\"defs\",[\"self\"],\"double_and_log\",[[\"preq\",\"x\"]],[\"seq\",[\"send\",[\"const\",\"LOG\"],\"push\",[[\"var\",\"local\",\"x\"]],null],[\"send\",[\"var\",\"local\",\"x\"],\"*\",[[\"int\",2]],null]]]]],[\"module\",\"Text\",[\"defs\",[\"self\"],\"surround\",[[\"preq\",\"s\"],[\"preq\",\"c\"]],[\"send\",[\"send\",[\"var\",\"local\",\"c\"],\"+\",[[\"var\",\"local\",\"s\"]],null],\"+\",[[\"var\",\"local\",\"c\"]],null]]],[\"class\",\"Point\",null,[\"seq\",[\"def\",\"initialize\",[[\"preq\",\"x\"],[\"preq\",\"y\"]],[\"seq\",[\"vasgn\",\"ivar\",\"@x\",[\"var\",\"local\",\"x\"]],[\"vasgn\",\"ivar\",\"@y\",[\"var\",\"local\",\"y\"]]]],[\"def\",\"x\",[],[\"var\",\"ivar\",\"@x\"]],[\"def\",\"y\",[],[\"var\",\"ivar\",\"@y\"]],[\"def\",\"move_x\",[[\"preq\",\"dx\"]],[\"seq\",[\"vasgn\",\"ivar\",\"@x\",[\"send\",[\"var\",\"ivar\",\"@x\"],\"+\",[[\"var\",\"local\",\"dx\"]],null]],[\"self\"]]]]],[\"class\",\"Segment\",null,[\"seq\",[\"def\",\"initialize\",[[\"preq\",\"from\"],[\"preq\",\"to\"]],[\"seq\",[\"vasgn\",\"ivar\",\"@from\",[\"var\",\"local\",\"from\"]],[\"vasgn\",\"ivar\",\"@to\",[\"var\",\"local\",\"to\"]]]],[\"def\",\"from\",[],[\"var\",\"ivar\",\"@from\"]],[\"def\",\"to\",[],[\"var\",\"ivar\",\"@to\"]]]],[\"module\",\"Geometry\",[\"seq\",[\"defs\",[\"self\"],\"dot\",[[\"preq\",\"p\"],[\"preq\",\"q\"]],[\"send\",[\"send\",[\"send\",[\"var\",\"local\",\"p\"],\"x\",[],null],\"*\",[[\"send\",[\"var\",\"local\",\"q\"],\"x\",[],null]],null],\"+\",[[\"send\",[\"send\",[\"var\",\"local\",\"p\"],\"y\",[],null],\"*\",[[\"send\",[\"var\",\"local\",\"q\"],\"y\",[],null]],null]],null]],[\"defs\",[\"self\"],\"length_squared\",[[\"preq\",\"s\"]],[\"seq\",[\"vasgn\",\"local\",\"dx\",[\"send\",[\"send\",[\"send\",[\"var\",\"local\",\"s\"],\"to\",[],null],\"x\",[],null],\"-\",[[\"send\",[\"send\",[\"var\",\"local\",\"s\"],\"from\",[],null],\"x\",[],null]],null]],[\"vasgn\",\"local\",\"dy\",[\"send\",[\"send\",[\"send\",[\"var\",\"local\",\"s\"],\"to\",[],null],\"y\",[],null],\"-\",[[\"send\",[\"send\",[\"var\",\"local\",\"s\"],\"from\",[],null],\"y\",[],null]],null]],[\"send\",[\"send\",[\"var\",\"local\",\"dx\"],\"*\",[[\"var\",\"local\",\"dx\"]],null],\"+\",[[\"send\",[\"var\",\"local\",\"dy\"],\"*\",[[\"var\",\"local\",\"dy\"]],null]],null]]],[\"defs\",[\"self\"],\"shift\",[[\"preq\",\"p\"],[\"preq\",\"dx\"]],[\"send\",[\"var\",\"local\",\"p\"],\"move_x\",[[\"var\",\"local\",\"dx\"]],null]]]],[\"vasgn\",\"local\",\"contract_arg_0__\",[\"int\",7000000000000000000000000001]],[\"vasgn\",\"local\",\"contract_arg_1__\",[\"int\",7000000000000000000001000001]],[\"vasgn\",\"local\",\"contract_result__\",[\"send\",[\"send\",[\"const\",\"Distance\"],\"new\",[],null],\"between\",[[\"var\",\"local\",\"contract_arg_0__\"],[\"var\",\"local\",\"contract_arg_1__\"]],null]],[\"vasgn\",\"local\",\"a\",[\"var\",\"local\",\"contract_arg_0__\"]],[\"vasgn\",\"local\",\"b\",[\"var\",\"local\",\"contract_arg_1__\"]],[\"vasgn\",\"local\",\"d\",[\"var\",\"local\",\"contract_result__\"]],[\"seq\",[\"vasgn\",\"local\",\"__dt_t3\",[\"send\",[\"var\",\"local\",\"contract_result__\"],\"is_a?\",[[\"const\",\"Integer\"]],null]],[\"if\",[\"var\",\"local\",\"__dt_t3\"],[\"seq\",[\"vasgn\",\"local\",\"__dt_t2\",[\"send\",[\"var\",\"local\",\"d\"],\">=\",[[\"int\",0]],null]],[\"if\",[\"var\",\"local\",\"__dt_t2\"],[\"seq\",[\"vasgn\",\"local\",\"__dt_t1\",[\"send\",[\"var\",\"local\",\"d\"],\"==\",[[\"send\",[\"var\",\"local\",\"a\"],\"-\",[[\"var\",\"local\",\"b\"]],null]],null]],[\"if\",[\"var\",\"local\",\"__dt_t1\"],[\"var\",\"local\",\"__dt_t1\"],[\"send\",[\"var\",\"local\",\"d\"],\"==\",[[\"send\",[\"var\",\"local\",\"b\"],\"-\",[[\"var\",\"local\",\"a\"]],null]],null]]],[\"var\",\"local\",\"__dt_t2\"]]],[\"var\",\"local\",\"__dt_t3\"]]]]}\n" (post (7000000000000000000000000001) (7000000000000000000001000001))
+#guard exports "{\"v\":5,\"ast\":[\"seq\",[\"module\",\"Arith\",[\"defs\",[\"self\"],\"clamp\",[[\"preq\",\"x\"],[\"preq\",\"lo\"],[\"preq\",\"hi\"]],[\"if\",[\"send\",[\"var\",\"local\",\"x\"],\"<\",[[\"var\",\"local\",\"lo\"]],null],[\"var\",\"local\",\"lo\"],[\"if\",[\"send\",[\"var\",\"local\",\"x\"],\">\",[[\"var\",\"local\",\"hi\"]],null],[\"var\",\"local\",\"hi\"],[\"var\",\"local\",\"x\"]]]]],[\"module\",\"Arith\",[\"defs\",[\"self\"],\"sum_to\",[[\"preq\",\"n\"]],[\"seq\",[\"vasgn\",\"local\",\"total\",[\"int\",0]],[\"vasgn\",\"local\",\"i\",[\"int\",0]],[\"while\",[\"send\",[\"var\",\"local\",\"i\"],\"<\",[[\"var\",\"local\",\"n\"]],null],[\"seq\",[\"vasgn\",\"local\",\"i\",[\"send\",[\"var\",\"local\",\"i\"],\"+\",[[\"int\",1]],null]],[\"vasgn\",\"local\",\"total\",[\"send\",[\"var\",\"local\",\"total\"],\"+\",[[\"var\",\"local\",\"i\"]],null]]]],[\"var\",\"local\",\"total\"]]]],[\"class\",\"Distance\",null,[\"def\",\"between\",[[\"preq\",\"a\"],[\"preq\",\"b\"]],[\"if\",[\"send\",[\"var\",\"local\",\"a\"],\">\",[[\"var\",\"local\",\"b\"]],null],[\"send\",[\"var\",\"local\",\"a\"],\"-\",[[\"var\",\"local\",\"b\"]],null],[\"send\",[\"var\",\"local\",\"b\"],\"-\",[[\"var\",\"local\",\"a\"]],null]]]],[\"module\",\"Tally\",[\"seq\",[\"casgn\",\"LOG\",[\"array\",[]]],[\"defs\",[\"self\"],\"double_and_log\",[[\"preq\",\"x\"]],[\"seq\",[\"send\",[\"const\",\"LOG\"],\"push\",[[\"var\",\"local\",\"x\"]],null],[\"send\",[\"var\",\"local\",\"x\"],\"*\",[[\"int\",2]],null]]]]],[\"module\",\"Text\",[\"defs\",[\"self\"],\"surround\",[[\"preq\",\"s\"],[\"preq\",\"c\"]],[\"send\",[\"send\",[\"var\",\"local\",\"c\"],\"+\",[[\"var\",\"local\",\"s\"]],null],\"+\",[[\"var\",\"local\",\"c\"]],null]]],[\"class\",\"Point\",null,[\"seq\",[\"def\",\"initialize\",[[\"preq\",\"x\"],[\"preq\",\"y\"]],[\"seq\",[\"vasgn\",\"ivar\",\"@x\",[\"var\",\"local\",\"x\"]],[\"vasgn\",\"ivar\",\"@y\",[\"var\",\"local\",\"y\"]]]],[\"def\",\"x\",[],[\"var\",\"ivar\",\"@x\"]],[\"def\",\"y\",[],[\"var\",\"ivar\",\"@y\"]],[\"def\",\"move_x\",[[\"preq\",\"dx\"]],[\"seq\",[\"vasgn\",\"ivar\",\"@x\",[\"send\",[\"var\",\"ivar\",\"@x\"],\"+\",[[\"var\",\"local\",\"dx\"]],null]],[\"self\"]]]]],[\"class\",\"Segment\",null,[\"seq\",[\"def\",\"initialize\",[[\"preq\",\"from\"],[\"preq\",\"to\"]],[\"seq\",[\"vasgn\",\"ivar\",\"@from\",[\"var\",\"local\",\"from\"]],[\"vasgn\",\"ivar\",\"@to\",[\"var\",\"local\",\"to\"]]]],[\"def\",\"from\",[],[\"var\",\"ivar\",\"@from\"]],[\"def\",\"to\",[],[\"var\",\"ivar\",\"@to\"]]]],[\"module\",\"Geometry\",[\"seq\",[\"defs\",[\"self\"],\"dot\",[[\"preq\",\"p\"],[\"preq\",\"q\"]],[\"send\",[\"send\",[\"send\",[\"var\",\"local\",\"p\"],\"x\",[],null],\"*\",[[\"send\",[\"var\",\"local\",\"q\"],\"x\",[],null]],null],\"+\",[[\"send\",[\"send\",[\"var\",\"local\",\"p\"],\"y\",[],null],\"*\",[[\"send\",[\"var\",\"local\",\"q\"],\"y\",[],null]],null]],null]],[\"defs\",[\"self\"],\"length_squared\",[[\"preq\",\"s\"]],[\"seq\",[\"vasgn\",\"local\",\"dx\",[\"send\",[\"send\",[\"send\",[\"var\",\"local\",\"s\"],\"to\",[],null],\"x\",[],null],\"-\",[[\"send\",[\"send\",[\"var\",\"local\",\"s\"],\"from\",[],null],\"x\",[],null]],null]],[\"vasgn\",\"local\",\"dy\",[\"send\",[\"send\",[\"send\",[\"var\",\"local\",\"s\"],\"to\",[],null],\"y\",[],null],\"-\",[[\"send\",[\"send\",[\"var\",\"local\",\"s\"],\"from\",[],null],\"y\",[],null]],null]],[\"send\",[\"send\",[\"var\",\"local\",\"dx\"],\"*\",[[\"var\",\"local\",\"dx\"]],null],\"+\",[[\"send\",[\"var\",\"local\",\"dy\"],\"*\",[[\"var\",\"local\",\"dy\"]],null]],null]]],[\"defs\",[\"self\"],\"shift\",[[\"preq\",\"p\"],[\"preq\",\"dx\"]],[\"send\",[\"var\",\"local\",\"p\"],\"move_x\",[[\"var\",\"local\",\"dx\"]],null]]]],[\"vasgn\",\"gvar\",\"$contract_recv__\",[\"send\",[\"const\",\"Distance\"],\"new\",[],null]],[\"vasgn\",\"gvar\",\"$contract_arg_0__\",[\"int\",7000000000000000000000000001]],[\"vasgn\",\"gvar\",\"$contract_arg_1__\",[\"int\",7000000000000000000001000001]],[\"vasgn\",\"local\",\"a\",[\"var\",\"gvar\",\"$contract_arg_0__\"]],[\"vasgn\",\"local\",\"b\",[\"var\",\"gvar\",\"$contract_arg_1__\"]],[\"array\",[]]]}\n" (setup (7000000000000000000000000001) (7000000000000000000001000001))
+#guard exports "{\"v\":5,\"ast\":[\"send\",[\"var\",\"gvar\",\"$contract_recv__\"],\"between\",[[\"var\",\"gvar\",\"$contract_arg_0__\"],[\"var\",\"gvar\",\"$contract_arg_1__\"]],null]}\n" (call)
 
 /-- **The contract.** For all integer arguments, if the precondition program
     terminates normally with a truthy value, so does the postcondition program
@@ -569,11 +1230,11 @@ arguments at the literals the prover chose, they are `pre`, `post`, `setup` and
     postcondition is truthy), and the call changes no object that existed before
     it except those its `modifies` list names. -/
 def Statement : Prop :=
-  ∀ (a b : Int), Accepts (pre a b) → Accepts (post a b) ∧ Modifies (setup a b) (call a b)
+  ∀ (a b : Int), Accepts (pre a b) → Accepts (post a b) ∧ Modifies (setup a b) (call)
 
 /-- `Statement` is `Holds` for the programs, with the arguments as one tuple. -/
 theorem holds_of_statement (h : Statement) :
-    Holds (fun (a : Int × Int) => pre a.1 a.2) (fun (a : Int × Int) => post a.1 a.2) (fun (a : Int × Int) => setup a.1 a.2) (fun (a : Int × Int) => call a.1 a.2) :=
+    Holds (fun (a : Int × Int) => pre a.1 a.2) (fun (a : Int × Int) => post a.1 a.2) (fun (a : Int × Int) => setup a.1 a.2) (fun (_ : Int × Int) => call) :=
   fun a => h a.1 a.2
 
 /-! ## The proof -/
@@ -584,10 +1245,10 @@ postcondition's `&&` and `||`, each of which is another test. -/
 abbrev P (a b : Int) : Machine := start (post a b)
 
 theorem s0 (a b : Int) :
-    stepN 59 (P a b) = some ((after 59 (P a b)).test (compare a b == .gt)) := by kernel_rfl
+    stepN 137 (P a b) = some ((after 137 (P a b)).test (compare a b == .gt)) := by kernel_rfl
 
 /-! `a > b`: the result is `a - b`. -/
-abbrev T1 (a b : Int) : Machine := (after 59 (P a b)).test true
+abbrev T1 (a b : Int) : Machine := (after 137 (P a b)).test true
 theorem t1 (a b : Int) :
     stepN 44 (T1 a b) = some ((after 44 (T1 a b)).test (compare (a - b) 0 != .lt)) := by kernel_rfl
 abbrev T2 (a b : Int) : Machine := (after 44 (T1 a b)).test true
@@ -602,7 +1263,7 @@ theorem t3_value (a b : Int) : (outcome (after 6 (T3 a b))).1 = .bool (a - b == 
 
 
 /-! `a ≤ b`: the result is `b - a`. -/
-abbrev F1 (a b : Int) : Machine := (after 59 (P a b)).test false
+abbrev F1 (a b : Int) : Machine := (after 137 (P a b)).test false
 theorem f1 (a b : Int) :
     stepN 44 (F1 a b) = some ((after 44 (F1 a b)).test (compare (b - a) 0 != .lt)) := by kernel_rfl
 abbrev F2 (a b : Int) : Machine := (after 44 (F1 a b)).test true
@@ -649,15 +1310,15 @@ theorem post_ok (a b : Int) : Accepts (post a b) := by
 /-! The frame: `setup` runs straight through; the call, continued from it, tests
 `a > b` once and finishes either way without writing an old object. -/
 
-abbrev C0 (a b : Int) := (outcome (after 59 (start (setup a b)))).2
-abbrev R (a b : Int) := resume (C0 a b) (call a b)
-abbrev FP (a b : Int) := footprint (C0 a b) (outcome (after 59 (start (setup a b)))).1
+abbrev C0 (a b : Int) := (outcome (after 137 (start (setup a b)))).2
+abbrev R (a b : Int) := resume (C0 a b) call
+abbrev FP (a b : Int) := footprint (C0 a b) (outcome (after 137 (start (setup a b)))).1
 
-theorem m0 (a b : Int) : stepN 59 (start (setup a b)) = some (after 59 (start (setup a b))) := by
+theorem m0 (a b : Int) : stepN 137 (start (setup a b)) = some (after 137 (start (setup a b))) := by
   kernel_rfl
 theorem m0_done (a b : Int) :
-    stepFn (after 59 (start (setup a b))) =
-      .done (outcome (after 59 (start (setup a b)))).1 (outcome (after 59 (start (setup a b)))).2 := by
+    stepFn (after 137 (start (setup a b))) =
+      .done (outcome (after 137 (start (setup a b)))).1 (outcome (after 137 (start (setup a b)))).2 := by
   kernel_rfl
 theorem g0 (a b : Int) :
     stepN 13 (R a b) = some ((after 13 (R a b)).test (compare a b == .gt)) := by kernel_rfl
@@ -674,7 +1335,7 @@ theorem arm_view (a b : Int) (t : Bool) :
       oldView (FP a b) (C0 a b).heap.objs.size (C0 a b) := by
   cases t <;> kernel_rfl
 
-theorem frame (a b : Int) : Modifies (setup a b) (call a b) := by
+theorem frame (a b : Int) : Modifies (setup a b) call := by
   have r := stepN_add (stepN_test (g0 a b) rfl) (arm a b (compare a b == .gt))
   exact Modifies.intro (Runs.of_outcome (m0 a b) (m0_done a b))
     (returns_of_outcome r (arm_done a b _)) (Unchanged.of_view (arm_view a b _))

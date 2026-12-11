@@ -1,0 +1,47 @@
+/-! The postcondition: `c + s + c` is built from two symbolic Strings, and its length
+is compared with theirs. `String.length_append` and `omega` finish. -/
+
+abbrev P (s c : String) : Machine := start (post s c)
+
+theorem p0 (s c : String) : stepN 184 (P s c) = some (after 184 (P s c)) := by kernel_rfl
+theorem p0_done (s c : String) :
+    stepFn (after 184 (P s c)) =
+      .done (outcome (after 184 (P s c))).1 (outcome (after 184 (P s c))).2 := by
+  kernel_rfl
+theorem p0_value (s c : String) :
+    (outcome (after 184 (P s c))).1 = .bool (((c ++ s ++ c).length : Int) == (s.length : Int) + 2 * (c.length : Int)) := by
+  kernel_rfl
+
+theorem post_ok (s c : String) : Accepts (post s c) :=
+  Accepts.of_outcome (p0 s c) (p0_done s c) (by
+    rw [p0_value, truthy_bool]
+    rw [beq_iff_eq]; simp only [String.length_append]; push_cast; omega)
+
+/-! The frame: `setup` builds the arguments and the `modifies` list, and the call,
+continued from it, runs straight through. -/
+
+abbrev S (s c : String) : Machine := start (setup s c)
+abbrev C0 (s c : String) : Machine := (outcome (after 133 (S s c))).2
+abbrev R (s c : String) : Machine := resume (C0 s c) call
+abbrev FP (s c : String) : List ObjId := footprint (C0 s c) (outcome (after 133 (S s c))).1
+
+theorem s0 (s c : String) : stepN 133 (S s c) = some (after 133 (S s c)) := by kernel_rfl
+theorem s0_done (s c : String) :
+    stepFn (after 133 (S s c)) =
+      .done (outcome (after 133 (S s c))).1 (outcome (after 133 (S s c))).2 := by
+  kernel_rfl
+theorem r0 (s c : String) : stepN 17 (R s c) = some (after 17 (R s c)) := by kernel_rfl
+theorem r0_done (s c : String) :
+    stepFn (after 17 (R s c)) =
+      .done (outcome (after 17 (R s c))).1 (outcome (after 17 (R s c))).2 := by
+  kernel_rfl
+theorem r0_view (s c : String) :
+    oldView (FP s c) (C0 s c).heap.objs.size (outcome (after 17 (R s c))).2 =
+      oldView (FP s c) (C0 s c).heap.objs.size (C0 s c) := by
+  kernel_rfl
+
+theorem frame (s c : String) : Modifies (setup s c) call :=
+  Modifies.intro (Runs.of_outcome (s0 s c) (s0_done s c))
+    (returns_of_outcome (r0 s c) (r0_done s c)) (Unchanged.of_view (r0_view s c))
+
+theorem proof : Statement := fun s c _ => ⟨post_ok s c, frame s c⟩

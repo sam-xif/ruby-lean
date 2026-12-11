@@ -3,11 +3,11 @@ comparison `x * 2 == 2 * x`. -/
 
 abbrev P (x : Int) : Machine := start (post x)
 
-theorem p0 (x : Int) : stepN 94 (P x) = some (after 94 (P x)) := by kernel_rfl
+theorem p0 (x : Int) : stepN 168 (P x) = some (after 168 (P x)) := by kernel_rfl
 theorem p0_done (x : Int) :
-    stepFn (after 94 (P x)) = .done (outcome (after 94 (P x))).1 (outcome (after 94 (P x))).2 := by
+    stepFn (after 168 (P x)) = .done (outcome (after 168 (P x))).1 (outcome (after 168 (P x))).2 := by
   kernel_rfl
-theorem p0_value (x : Int) : (outcome (after 94 (P x))).1 = .bool (x * 2 == 2 * x) := by kernel_rfl
+theorem p0_value (x : Int) : (outcome (after 168 (P x))).1 = .bool (x * 2 == 2 * x) := by kernel_rfl
 
 theorem post_ok (x : Int) : Accepts (post x) :=
   Accepts.of_outcome (p0 x) (p0_done x) (by rw [p0_value, truthy_bool, beq_int]; simp; omega)
@@ -16,13 +16,13 @@ theorem post_ok (x : Int) : Accepts (post x) :=
 call, continued from it, writes `LOG` and nothing else that is old. -/
 
 abbrev S (x : Int) : Machine := start (setup x)
-abbrev C0 (x : Int) : Machine := (outcome (after 55 (S x))).2
-abbrev R (x : Int) : Machine := resume (C0 x) (call x)
-abbrev FP (x : Int) : List ObjId := footprint (C0 x) (outcome (after 55 (S x))).1
+abbrev C0 (x : Int) : Machine := (outcome (after 129 (S x))).2
+abbrev R (x : Int) : Machine := resume (C0 x) call
+abbrev FP (x : Int) : List ObjId := footprint (C0 x) (outcome (after 129 (S x))).1
 
-theorem s0 (x : Int) : stepN 55 (S x) = some (after 55 (S x)) := by kernel_rfl
+theorem s0 (x : Int) : stepN 129 (S x) = some (after 129 (S x)) := by kernel_rfl
 theorem s0_done (x : Int) :
-    stepFn (after 55 (S x)) = .done (outcome (after 55 (S x))).1 (outcome (after 55 (S x))).2 := by
+    stepFn (after 129 (S x)) = .done (outcome (after 129 (S x))).1 (outcome (after 129 (S x))).2 := by
   kernel_rfl
 theorem r0 (x : Int) : stepN 19 (R x) = some (after 19 (R x)) := by kernel_rfl
 theorem r0_done (x : Int) :
@@ -33,7 +33,7 @@ theorem r0_view (x : Int) :
       oldView (FP x) (C0 x).heap.objs.size (C0 x) := by
   kernel_rfl
 
-theorem frame (x : Int) : Modifies (setup x) (call x) :=
+theorem frame (x : Int) : Modifies (setup x) call :=
   Modifies.intro (Runs.of_outcome (s0 x) (s0_done x)) (returns_of_outcome (r0 x) (r0_done x))
     (Unchanged.of_view (r0_view x))
 

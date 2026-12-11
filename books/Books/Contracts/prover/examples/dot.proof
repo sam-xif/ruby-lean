@@ -1,0 +1,47 @@
+/-! The postcondition: both points are built by `Point.new`, read back through their
+accessors, and the product is commutative. -/
+
+abbrev P (p_x p_y q_x q_y : Int) : Machine := start (post p_x p_y q_x q_y)
+
+theorem p0 (p_x p_y q_x q_y : Int) : stepN 254 (P p_x p_y q_x q_y) = some (after 254 (P p_x p_y q_x q_y)) := by kernel_rfl
+theorem p0_done (p_x p_y q_x q_y : Int) :
+    stepFn (after 254 (P p_x p_y q_x q_y)) =
+      .done (outcome (after 254 (P p_x p_y q_x q_y))).1 (outcome (after 254 (P p_x p_y q_x q_y))).2 := by
+  kernel_rfl
+theorem p0_value (p_x p_y q_x q_y : Int) :
+    (outcome (after 254 (P p_x p_y q_x q_y))).1 = .bool (p_x * q_x + p_y * q_y == q_x * p_x + q_y * p_y) := by
+  kernel_rfl
+
+theorem post_ok (p_x p_y q_x q_y : Int) : Accepts (post p_x p_y q_x q_y) :=
+  Accepts.of_outcome (p0 p_x p_y q_x q_y) (p0_done p_x p_y q_x q_y) (by
+    rw [p0_value, truthy_bool]
+    rw [beq_iff_eq, Int.mul_comm q_x, Int.mul_comm q_y])
+
+/-! The frame: `setup` builds the arguments and the `modifies` list, and the call,
+continued from it, runs straight through. -/
+
+abbrev S (p_x p_y q_x q_y : Int) : Machine := start (setup p_x p_y q_x q_y)
+abbrev C0 (p_x p_y q_x q_y : Int) : Machine := (outcome (after 169 (S p_x p_y q_x q_y))).2
+abbrev R (p_x p_y q_x q_y : Int) : Machine := resume (C0 p_x p_y q_x q_y) call
+abbrev FP (p_x p_y q_x q_y : Int) : List ObjId := footprint (C0 p_x p_y q_x q_y) (outcome (after 169 (S p_x p_y q_x q_y))).1
+
+theorem s0 (p_x p_y q_x q_y : Int) : stepN 169 (S p_x p_y q_x q_y) = some (after 169 (S p_x p_y q_x q_y)) := by kernel_rfl
+theorem s0_done (p_x p_y q_x q_y : Int) :
+    stepFn (after 169 (S p_x p_y q_x q_y)) =
+      .done (outcome (after 169 (S p_x p_y q_x q_y))).1 (outcome (after 169 (S p_x p_y q_x q_y))).2 := by
+  kernel_rfl
+theorem r0 (p_x p_y q_x q_y : Int) : stepN 37 (R p_x p_y q_x q_y) = some (after 37 (R p_x p_y q_x q_y)) := by kernel_rfl
+theorem r0_done (p_x p_y q_x q_y : Int) :
+    stepFn (after 37 (R p_x p_y q_x q_y)) =
+      .done (outcome (after 37 (R p_x p_y q_x q_y))).1 (outcome (after 37 (R p_x p_y q_x q_y))).2 := by
+  kernel_rfl
+theorem r0_view (p_x p_y q_x q_y : Int) :
+    oldView (FP p_x p_y q_x q_y) (C0 p_x p_y q_x q_y).heap.objs.size (outcome (after 37 (R p_x p_y q_x q_y))).2 =
+      oldView (FP p_x p_y q_x q_y) (C0 p_x p_y q_x q_y).heap.objs.size (C0 p_x p_y q_x q_y) := by
+  kernel_rfl
+
+theorem frame (p_x p_y q_x q_y : Int) : Modifies (setup p_x p_y q_x q_y) call :=
+  Modifies.intro (Runs.of_outcome (s0 p_x p_y q_x q_y) (s0_done p_x p_y q_x q_y))
+    (returns_of_outcome (r0 p_x p_y q_x q_y) (r0_done p_x p_y q_x q_y)) (Unchanged.of_view (r0_view p_x p_y q_x q_y))
+
+theorem proof : Statement := fun p_x p_y q_x q_y _ => ⟨post_ok p_x p_y q_x q_y, frame p_x p_y q_x q_y⟩

@@ -1,0 +1,52 @@
+/-! The postcondition: the segment is built from two points, each by `Point.new`, and
+the result is a sum of squares, which is not negative. -/
+
+abbrev P (s_from_x s_from_y s_to_x s_to_y : Int) : Machine := start (post s_from_x s_from_y s_to_x s_to_y)
+
+theorem p0 (s_from_x s_from_y s_to_x s_to_y : Int) : stepN 268 (P s_from_x s_from_y s_to_x s_to_y) = some (after 268 (P s_from_x s_from_y s_to_x s_to_y)) := by kernel_rfl
+theorem p0_done (s_from_x s_from_y s_to_x s_to_y : Int) :
+    stepFn (after 268 (P s_from_x s_from_y s_to_x s_to_y)) =
+      .done (outcome (after 268 (P s_from_x s_from_y s_to_x s_to_y))).1 (outcome (after 268 (P s_from_x s_from_y s_to_x s_to_y))).2 := by
+  kernel_rfl
+theorem p0_value (s_from_x s_from_y s_to_x s_to_y : Int) :
+    (outcome (after 268 (P s_from_x s_from_y s_to_x s_to_y))).1 = .bool (compare ((s_to_x - s_from_x) * (s_to_x - s_from_x) + (s_to_y - s_from_y) * (s_to_y - s_from_y)) 0 != .lt) := by
+  kernel_rfl
+
+theorem mul_self_nonneg (m : Int) : 0 ≤ m * m := by
+  have h := Int.sq_nonneg m
+  rwa [Int.pow_succ, Int.pow_one] at h
+
+theorem post_ok (s_from_x s_from_y s_to_x s_to_y : Int) : Accepts (post s_from_x s_from_y s_to_x s_to_y) :=
+  Accepts.of_outcome (p0 s_from_x s_from_y s_to_x s_to_y) (p0_done s_from_x s_from_y s_to_x s_to_y) (by
+    rw [p0_value, truthy_bool]
+    rw [cmp_ne_lt, decide_eq_true_eq]
+    exact Int.add_nonneg (mul_self_nonneg _) (mul_self_nonneg _))
+
+/-! The frame: `setup` builds the arguments and the `modifies` list, and the call,
+continued from it, runs straight through. -/
+
+abbrev S (s_from_x s_from_y s_to_x s_to_y : Int) : Machine := start (setup s_from_x s_from_y s_to_x s_to_y)
+abbrev C0 (s_from_x s_from_y s_to_x s_to_y : Int) : Machine := (outcome (after 179 (S s_from_x s_from_y s_to_x s_to_y))).2
+abbrev R (s_from_x s_from_y s_to_x s_to_y : Int) : Machine := resume (C0 s_from_x s_from_y s_to_x s_to_y) call
+abbrev FP (s_from_x s_from_y s_to_x s_to_y : Int) : List ObjId := footprint (C0 s_from_x s_from_y s_to_x s_to_y) (outcome (after 179 (S s_from_x s_from_y s_to_x s_to_y))).1
+
+theorem s0 (s_from_x s_from_y s_to_x s_to_y : Int) : stepN 179 (S s_from_x s_from_y s_to_x s_to_y) = some (after 179 (S s_from_x s_from_y s_to_x s_to_y)) := by kernel_rfl
+theorem s0_done (s_from_x s_from_y s_to_x s_to_y : Int) :
+    stepFn (after 179 (S s_from_x s_from_y s_to_x s_to_y)) =
+      .done (outcome (after 179 (S s_from_x s_from_y s_to_x s_to_y))).1 (outcome (after 179 (S s_from_x s_from_y s_to_x s_to_y))).2 := by
+  kernel_rfl
+theorem r0 (s_from_x s_from_y s_to_x s_to_y : Int) : stepN 69 (R s_from_x s_from_y s_to_x s_to_y) = some (after 69 (R s_from_x s_from_y s_to_x s_to_y)) := by kernel_rfl
+theorem r0_done (s_from_x s_from_y s_to_x s_to_y : Int) :
+    stepFn (after 69 (R s_from_x s_from_y s_to_x s_to_y)) =
+      .done (outcome (after 69 (R s_from_x s_from_y s_to_x s_to_y))).1 (outcome (after 69 (R s_from_x s_from_y s_to_x s_to_y))).2 := by
+  kernel_rfl
+theorem r0_view (s_from_x s_from_y s_to_x s_to_y : Int) :
+    oldView (FP s_from_x s_from_y s_to_x s_to_y) (C0 s_from_x s_from_y s_to_x s_to_y).heap.objs.size (outcome (after 69 (R s_from_x s_from_y s_to_x s_to_y))).2 =
+      oldView (FP s_from_x s_from_y s_to_x s_to_y) (C0 s_from_x s_from_y s_to_x s_to_y).heap.objs.size (C0 s_from_x s_from_y s_to_x s_to_y) := by
+  kernel_rfl
+
+theorem frame (s_from_x s_from_y s_to_x s_to_y : Int) : Modifies (setup s_from_x s_from_y s_to_x s_to_y) call :=
+  Modifies.intro (Runs.of_outcome (s0 s_from_x s_from_y s_to_x s_to_y) (s0_done s_from_x s_from_y s_to_x s_to_y))
+    (returns_of_outcome (r0 s_from_x s_from_y s_to_x s_to_y) (r0_done s_from_x s_from_y s_to_x s_to_y)) (Unchanged.of_view (r0_view s_from_x s_from_y s_to_x s_to_y))
+
+theorem proof : Statement := fun s_from_x s_from_y s_to_x s_to_y _ => ⟨post_ok s_from_x s_from_y s_to_x s_to_y, frame s_from_x s_from_y s_to_x s_to_y⟩

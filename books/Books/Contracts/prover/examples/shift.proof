@@ -1,0 +1,44 @@
+/-! The postcondition: `shift` returns the very object it was given (`equal?`). -/
+
+abbrev P (p_x p_y dx : Int) : Machine := start (post p_x p_y dx)
+
+theorem p0 (p_x p_y dx : Int) : stepN 196 (P p_x p_y dx) = some (after 196 (P p_x p_y dx)) := by kernel_rfl
+theorem p0_done (p_x p_y dx : Int) :
+    stepFn (after 196 (P p_x p_y dx)) =
+      .done (outcome (after 196 (P p_x p_y dx))).1 (outcome (after 196 (P p_x p_y dx))).2 := by
+  kernel_rfl
+theorem p0_value (p_x p_y dx : Int) :
+    (outcome (after 196 (P p_x p_y dx))).1 = .bool (true) := by
+  kernel_rfl
+
+theorem post_ok (p_x p_y dx : Int) : Accepts (post p_x p_y dx) :=
+  Accepts.of_outcome (p0 p_x p_y dx) (p0_done p_x p_y dx) (by rw [p0_value, truthy_bool])
+
+/-! The frame: `setup` builds the arguments and the `modifies` list, and the call,
+continued from it, runs straight through. -/
+
+abbrev S (p_x p_y dx : Int) : Machine := start (setup p_x p_y dx)
+abbrev C0 (p_x p_y dx : Int) : Machine := (outcome (after 153 (S p_x p_y dx))).2
+abbrev R (p_x p_y dx : Int) : Machine := resume (C0 p_x p_y dx) call
+abbrev FP (p_x p_y dx : Int) : List ObjId := footprint (C0 p_x p_y dx) (outcome (after 153 (S p_x p_y dx))).1
+
+theorem s0 (p_x p_y dx : Int) : stepN 153 (S p_x p_y dx) = some (after 153 (S p_x p_y dx)) := by kernel_rfl
+theorem s0_done (p_x p_y dx : Int) :
+    stepFn (after 153 (S p_x p_y dx)) =
+      .done (outcome (after 153 (S p_x p_y dx))).1 (outcome (after 153 (S p_x p_y dx))).2 := by
+  kernel_rfl
+theorem r0 (p_x p_y dx : Int) : stepN 25 (R p_x p_y dx) = some (after 25 (R p_x p_y dx)) := by kernel_rfl
+theorem r0_done (p_x p_y dx : Int) :
+    stepFn (after 25 (R p_x p_y dx)) =
+      .done (outcome (after 25 (R p_x p_y dx))).1 (outcome (after 25 (R p_x p_y dx))).2 := by
+  kernel_rfl
+theorem r0_view (p_x p_y dx : Int) :
+    oldView (FP p_x p_y dx) (C0 p_x p_y dx).heap.objs.size (outcome (after 25 (R p_x p_y dx))).2 =
+      oldView (FP p_x p_y dx) (C0 p_x p_y dx).heap.objs.size (C0 p_x p_y dx) := by
+  kernel_rfl
+
+theorem frame (p_x p_y dx : Int) : Modifies (setup p_x p_y dx) call :=
+  Modifies.intro (Runs.of_outcome (s0 p_x p_y dx) (s0_done p_x p_y dx))
+    (returns_of_outcome (r0 p_x p_y dx) (r0_done p_x p_y dx)) (Unchanged.of_view (r0_view p_x p_y dx))
+
+theorem proof : Statement := fun p_x p_y dx _ => ⟨post_ok p_x p_y dx, frame p_x p_y dx⟩
