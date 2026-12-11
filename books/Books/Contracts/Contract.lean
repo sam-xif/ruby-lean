@@ -188,6 +188,86 @@ theorem Accepts.of_preserved {p : Expr} {Inv : Nat → Machine → Prop} {c : Na
   let ⟨v, m', hr, ht⟩ := h.returns hm
   ⟨v, m', .of_returns hr, ht⟩
 
+/-! ## Running the kernel through branches
+
+The kernel runs a program on symbolic integers until it reaches a test whose
+value depends on them (`a > b`). There a proof states the test's value, as the
+builtin computes it, and continues from each outcome:
+
+```lean
+theorem s0 (a b : Int) :
+    stepN 43 (start (post a b)) = some ((after 43 (start (post a b))).test (compare a b == .gt)) := by
+  kernel_rfl
+```
+
+Then `stepN k ((after 43 (start (post a b))).test true) = …` runs the branch where
+the test is true. `kernel_rfl` accepts any form of the test's value that is
+definitionally equal to the builtin's; the builtins' forms are
+
+| Ruby on Integers | value |
+|---|---|
+| `x < y`, `x > y` | `compare x y == .lt`, `compare x y == .gt` |
+| `x <= y`, `x >= y` | `compare x y != .gt`, `compare x y != .lt` |
+| `x == y`, `x != y` | `x == y`, `!(x == y)` |
+| `x + y`, `x - y`, `x * y` | `x + y`, `x - y`, `x * y` |
+| `x / y`, `x % y` (y ≠ 0) | `Int.fdiv x y`, `Int.fmod x y` |
+| `x ** y` (y ≥ 0) | `x ^ y.toNat` |
+
+and the `cmp_*` and `beq_int` lemmas below turn each into a `decide`. -/
+
+/-- The machine `k` transitions after `m`. -/
+def after (k : Nat) (m : Machine) : Machine := (stepN k m).getD default
+
+/-- `m`, about to act on a test, with the test's value set to `t`. -/
+def _root_.RubyCore.Machine.test (m : Machine) (t : Bool) : Machine :=
+  { m with ctl := .value (.bool t) }
+
+/-- What the transition from `m` gives when it finishes the program. -/
+def outcome (m : Machine) : Value × Machine :=
+  match stepFn m with
+  | .done v m' => (v, m')
+  | _ => default
+
+/-- The program reaches `m₁` from its start, and the transition from `m₁`
+    finishes it: it runs, with `outcome m₁`. -/
+theorem Runs.of_outcome {p : Expr} {k : Nat} {m₁ : Machine}
+    (h : stepN k (start p) = some m₁)
+    (hd : stepFn m₁ = .done (outcome m₁).1 (outcome m₁).2) :
+    Runs p (outcome m₁).1 (outcome m₁).2 := Runs.of_stepN h hd
+
+/-- The usual end of a contract proof: the program reaches `m₁`, the transition
+    from `m₁` finishes it, and its value is truthy. -/
+theorem Accepts.of_outcome {p : Expr} {k : Nat} {m₁ : Machine}
+    (h : stepN k (start p) = some m₁)
+    (hd : stepFn m₁ = .done (outcome m₁).1 (outcome m₁).2)
+    (ht : Truthy (outcome m₁).1) : Accepts p := ⟨_, _, Runs.of_outcome h hd, ht⟩
+
+theorem stepN_test {k : Nat} {m m' : Machine} {x t : Bool}
+    (h : stepN k m = some (m'.test x)) (e : x = t) : stepN k m = some (m'.test t) := e ▸ h
+
+theorem cmp_lt (x y : Int) : (compare x y == .lt) = decide (x < y) := by
+  by_cases h : x < y
+  · simp [h, Int.compare_eq_lt.mpr h]
+  · have : compare x y ≠ .lt := fun hc => h (Int.compare_eq_lt.mp hc)
+    simp [h, this]
+
+theorem cmp_gt (x y : Int) : (compare x y == .gt) = decide (y < x) := by
+  by_cases h : y < x
+  · simp [h, Int.compare_eq_gt.mpr h]
+  · have : compare x y ≠ .gt := fun hc => h (Int.compare_eq_gt.mp hc)
+    simp [h, this]
+
+theorem cmp_ne_lt (x y : Int) : (compare x y != .lt) = decide (y ≤ x) := by
+  rw [bne, cmp_lt]
+  by_cases h : x < y <;> simp [h] <;> omega
+
+theorem cmp_ne_gt (x y : Int) : (compare x y != .gt) = decide (x ≤ y) := by
+  rw [bne, cmp_gt]
+  by_cases h : y < x <;> simp [h] <;> omega
+
+theorem beq_int (x y : Int) : (x == y) = decide (x = y) := by
+  by_cases h : x = y <;> simp [h]
+
 /-! ## The link to the desugarer -/
 
 /-- Does `json`, as the desugarer exports it, decode to `program`? A generated

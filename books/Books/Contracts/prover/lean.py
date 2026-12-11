@@ -1,0 +1,378 @@
+"""The Lean side of a contract: the file that states it, and the check of a proof.
+
+A contract file has three parts:
+
+    header   the two programs as Lean terms of the arguments, `#guard`s that they
+             are what the desugarer exports, and `Statement`
+    proof    whatever proves `theorem proof : Statement`, written by the agent
+    footer   `contract_holds : Statement := proof` and its axiom audit
+
+The header and the footer are written here, never by the agent, so a proof can
+only be accepted for the statement the contract says. The footer names both by
+their full name from the root, and Lean refuses to redeclare a name, so nothing
+in the proof can stand in for either.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import tempfile
+from dataclasses import dataclass, field
+
+from .paths import BOOKS, EXPORT_JSON, RUBY, RUBY_LEAN
+
+STANDARD_AXIOMS = {"propext", "Classical.choice", "Quot.sound"}
+
+# Text a proof may not contain: each either asserts something without proof or
+# switches off the kernel's check. The axiom audit would catch the first kind
+# too; refusing the text up front gives the agent a clearer reason.
+FORBIDDEN = [
+    "sorry",
+    "admit",
+    "axiom",
+    "native_decide",
+    "ofReduceBool",
+    "debug.skipKernelTC",
+    "implemented_by",
+    "extern",
+    "#exit",
+    "unsafe",
+    "Lean.Elab",
+    "elab ",
+    "macro ",
+    "syntax ",
+]
+
+LEAN_KEYWORDS = {
+    "at", "by", "do", "else", "end", "for", "from", "fun", "have", "if", "import", "in",
+    "let", "match", "mut", "namespace", "open", "show", "then", "theorem", "def", "where",
+    "with", "Type", "Prop", "Sort", "deriving", "instance", "structure", "class", "section",
+    "variable", "universe", "example", "abbrev", "inductive", "calc", "return", "try",
+}  # fmt: skip
+
+
+class ContractError(Exception):
+    """A contract that cannot be stated in Lean; the message says why."""
+
+
+def lean_string(s: str) -> str:
+    """`s` as a Lean string literal."""
+    out = []
+    for ch in s:
+        if ch == "\\":
+            out.append("\\\\")
+        elif ch == '"':
+            out.append('\\"')
+        elif ch == "\n":
+            out.append("\\n")
+        elif ch == "\t":
+            out.append("\\t")
+        elif ord(ch) < 0x20 or ord(ch) == 0x7F:
+            out.append(f"\\x{ord(ch):02x}")
+        else:
+            out.append(ch)
+    return '"' + "".join(out) + '"'
+
+
+def lean_ident(name: str) -> str:
+    """A Ruby parameter name as a Lean variable name."""
+    name = name.lstrip("_") or "arg"
+    name = re.sub(r"[^A-Za-z0-9_]", "_", name)
+    if name[0].isdigit() or name in LEAN_KEYWORDS:
+        name = "a_" + name
+    return name
+
+
+def camel(text: str) -> str:
+    """`Arith::sum_to?` → `ArithSumTo`."""
+    parts = re.split(r"[^A-Za-z0-9]+", text)
+    return "".join(p[:1].upper() + p[1:] for p in parts if p)
+
+
+def contract_name(contract: dict) -> str:
+    return camel(contract["owner"]) + camel(contract["method"])
+
+
+def module_name(name: str) -> str:
+    return f"Books.Contracts.Proved.{name}"
+
+
+def run(cmd: list[str], *, stdin: str | None = None, cwd: str | None = None, timeout: int = 600):
+    return subprocess.run(
+        cmd, input=stdin, capture_output=True, text=True, cwd=cwd, timeout=timeout, check=False
+    )
+
+
+def _with_file(text: str, fn):
+    fd, path = tempfile.mkstemp(suffix=".rb")
+    try:
+        with os.fdopen(fd, "w") as fh:
+            fh.write(text)
+        return fn(path)
+    finally:
+        os.unlink(path)
+
+
+def lean_term(program: str) -> str:
+    """The program as a Lean term, as `bin/ruby-lean --lean-term` prints it."""
+    p = _with_file(program, lambda path: run([RUBY_LEAN, "--lean-term", path]))
+    if p.returncode != 0:
+        raise ContractError(f"the model cannot state this program: {(p.stderr or p.stdout).strip()}")
+    return p.stdout.rstrip("\n")
+
+
+def export_json(program: str) -> str:
+    p = run([RUBY, EXPORT_JSON], stdin=program)
+    if p.returncode != 0:
+        raise ContractError(f"the desugarer declines this program: {p.stderr.strip()}")
+    return p.stdout
+
+
+def abstract(term: str, sentinels: list[int], names: list[str]) -> str:
+    """Replace each sentinel literal in `term` with its variable."""
+    for s, name in zip(sentinels, names, strict=True):
+        term, n = re.subn(rf"RubyCore\.Expr\.int {s}\b", f"RubyCore.Expr.int {name}", term)
+        if n == 0:
+            raise ContractError(f"argument `{name}` does not occur in the program's term")
+    leftover = [s for s in sentinels if str(s) in term]
+    if leftover:
+        raise ContractError(f"a sentinel survived abstraction: {leftover[0]}")
+    return term
+
+
+def indent(text: str, by: str = "  ") -> str:
+    return "\n".join(by + line if line.strip() else line for line in text.splitlines())
+
+
+def ruby_comment(text: str) -> str:
+    """Ruby source inside a Lean doc comment, with blank runs removed."""
+    lines = [ln.rstrip() for ln in text.splitlines()]
+    lines = [ln for ln in lines if ln.strip()]
+    return "\n".join(lines).replace("-/", "- /")
+
+
+@dataclass
+class Header:
+    """A contract stated in Lean."""
+
+    name: str
+    params: list[str]
+    sentinels: list[int]
+    text: str
+    contract: dict = field(repr=False)
+
+    @property
+    def module(self) -> str:
+        return module_name(self.name)
+
+    @property
+    def binder(self) -> str:
+        return f"({' '.join(self.params)} : Int)" if self.params else ""
+
+    def apply(self, fn: str) -> str:
+        return f"{fn} {' '.join(self.params)}".strip()
+
+
+def header(contract: dict, sentinels: list[int]) -> Header:
+    """The Lean statement of `contract` (one entry of the extractor's output)."""
+    name = contract_name(contract)
+    params = [lean_ident(p) for p in contract["params"]]
+    if len(set(params)) != len(params):
+        raise ContractError("two parameters have the same Lean name")
+    used = sentinels[: len(params)]
+    terms = {}
+    jsons = {}
+    for kind in ("pre", "post"):
+        program = contract[f"{kind}_program"]
+        terms[kind] = abstract(lean_term(program), used, params)
+        jsons[kind] = export_json(program)
+
+    binder = f"({' '.join(params)} : Int)" if params else ""
+    args = " ".join(params)
+    concrete = " ".join(f"({s})" for s in used)
+    owner = contract["owner"]
+    call = f"{owner}.{contract['method']}" if contract["kind"] == "singleton" else f"{owner}#{contract['method']}"
+    sig = ", ".join(f"{p}: Integer" for p in contract["params"])
+    sig = f"params({sig}).returns({contract['returns']})" if sig else f"returns({contract['returns']})"
+    forall = f"∀ {binder}, " if params else ""
+    text = f"""import Books.Contracts.Contract
+
+/-!
+# The contract of `{call}`
+
+```ruby
+sig {{ {sig} }}
+pre  {{ {ruby_comment(contract["pre_source"])} }}
+post {{ {ruby_comment(contract["post_source"])} }}
+```
+
+from `{os.path.basename(contract["file"])}`, line {contract["line"]}. Generated by
+`bin/prove-contracts`: the statement and the audit are the prover's, and only the
+part between them was written to prove it.
+-/
+namespace {module_name(name)}
+open RubyCore RubyCore.Interp Books Books.Contracts
+
+set_option maxRecDepth 1000000
+set_option maxHeartbeats 0
+
+/-- The precondition program: the definitions, then the precondition's
+    parameters bound to the arguments, then its body.
+
+```ruby
+{ruby_comment(contract["pre_program"])}
+```
+-/
+def pre {binder} : Expr :=
+{indent(terms["pre"])}
+
+/-- The postcondition program: the definitions, then the call, then the
+    postcondition's parameters bound to the arguments and the result, then its
+    body (with the sig's return type checked first).
+
+```ruby
+{ruby_comment(contract["post_program"])}
+```
+-/
+def post {binder} : Expr :=
+{indent(terms["post"])}
+
+/-! The terms are the programs: decoded from what the desugarer exports, with the
+arguments at the literals the prover chose, they are `pre` and `post`. -/
+
+#guard exports {lean_string(jsons["pre"])} ({"pre " + concrete if params else "pre"})
+#guard exports {lean_string(jsons["post"])} ({"post " + concrete if params else "post"})
+
+/-- **The contract.** For all integer arguments, if the precondition program
+    terminates normally with a truthy value, so does the postcondition program:
+    the call terminates normally, its result has the sig's return type, and the
+    postcondition is truthy. -/
+def Statement : Prop :=
+  {forall}Accepts ({("pre " + args).strip()}) → Accepts ({("post " + args).strip()})
+
+/-- `Statement` is `Holds` for the two programs, with the arguments as one tuple. -/
+theorem holds_of_statement (h : Statement) :
+    Holds (fun (a : {_tuple_type(len(params))}) => {_apply_proj("pre", len(params))})
+      (fun (a : {_tuple_type(len(params))}) => {_apply_proj("post", len(params))}) :=
+  fun a => h{_projs(len(params))}
+"""
+    return Header(name=name, params=params, sentinels=used, text=text, contract=contract)
+
+
+def _projections(n: int) -> list[str]:
+    """`a.1`, `a.2.1`, …, `a.2.….2`: the components of an `n`-tuple `a`."""
+    if n == 1:
+        return ["a"]
+    return [f"a{'.2' * i}.1" for i in range(n - 1)] + [f"a{'.2' * (n - 1)}"]
+
+
+def _tuple_type(n: int) -> str:
+    return "Unit" if n == 0 else " × ".join(["Int"] * n)
+
+
+def _apply_proj(fn: str, n: int) -> str:
+    return " ".join([fn, *_projections(n)]) if n else fn
+
+
+def _projs(n: int) -> str:
+    return "".join(f" {p}" for p in _projections(n)) if n else ""
+
+
+SEPARATOR = "\n/-! ## The proof -/\n\n"
+
+
+def footer(h: Header, audit: str | None = None) -> str:
+    """The acceptance check. With `audit` (the axiom line Lean printed), the file
+    is the final one, and the audit is fixed with `#guard_msgs`."""
+    root = f"_root_.{h.module}"
+    check = f"#print axioms {root}.contract_holds"
+    if audit:
+        check = f"/-- info: {audit} -/\n#guard_msgs in\n{check}"
+    return f"""
+/-! ## The check -/
+
+/-- **`{h.contract["owner"]}.{h.contract["method"]}` meets its contract.** -/
+theorem _root_.{h.module}.contract_holds : {root}.Statement := {root}.proof
+
+{check}
+
+end {h.module}
+"""
+
+
+def forbidden(proof: str) -> list[str]:
+    return [w for w in FORBIDDEN if re.search(rf"(?<![A-Za-z0-9_.]){re.escape(w)}(?![A-Za-z0-9_'])", proof)]
+
+
+@dataclass
+class Outcome:
+    ok: bool
+    messages: str
+    audit: str | None = None
+
+
+def lean(file_text: str, timeout: int = 900) -> tuple[int, str]:
+    """Elaborate a Lean file with the books package on the path."""
+    fd, path = tempfile.mkstemp(suffix=".lean", dir=None)
+    try:
+        with os.fdopen(fd, "w") as fh:
+            fh.write(file_text)
+        try:
+            p = run(["lake", "env", "lean", path], cwd=BOOKS, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return 124, f"Lean did not finish within {timeout} s"
+        out = (p.stdout + p.stderr).replace(path, "Proof.lean")
+        return p.returncode, out
+    finally:
+        os.unlink(path)
+
+
+def axiom_line(h: Header, output: str) -> str | None:
+    m = re.search(rf"'{re.escape(h.module)}\.contract_holds' depends on axioms: \[([^\]]*)\]", output)
+    if m is None:
+        if f"'{h.module}.contract_holds' does not depend on any axioms" in output:
+            return f"'{h.module}.contract_holds' does not depend on any axioms"
+        return None
+    return m.group(0)
+
+
+def check(h: Header, proof: str, timeout: int = 900) -> Outcome:
+    """Is `proof` a proof of the contract? Only this decides."""
+    bad = forbidden(proof)
+    if bad:
+        return Outcome(False, f"the proof may not contain: {', '.join(bad)}")
+    rc, out = lean(h.text + SEPARATOR + proof + "\n" + footer(h), timeout)
+    audit = axiom_line(h, out)
+    if rc != 0 or re.search(r":\d+:\d+: error", out):
+        return Outcome(False, out or f"lean exited with status {rc}")
+    if "declaration uses 'sorry'" in out:
+        return Outcome(False, out)
+    if audit is None:
+        return Outcome(False, out + "\n(the axiom audit of contract_holds did not run)")
+    axioms = set()
+    if "depends on axioms" in audit:
+        axioms = {a.strip() for a in audit.split("[", 1)[1].rstrip("]").split(",") if a.strip()}
+    extra = axioms - STANDARD_AXIOMS
+    if extra:
+        return Outcome(False, f"the proof depends on non-standard axioms: {sorted(extra)}")
+    return Outcome(True, out, audit)
+
+
+def explore(h: Header, code: str, timeout: int = 600) -> str:
+    """Run Lean commands after the header, for the agent to look around."""
+    bad = [w for w in forbidden(code) if w not in ("sorry", "admit")]
+    if bad:
+        return f"refused: the code may not contain: {', '.join(bad)}"
+    rc, out = lean(h.text + "\n" + code + f"\n\nend {h.module}\n", timeout)
+    return out.strip() or f"(no messages; lean exited with status {rc})"
+
+
+def final_file(h: Header, proof: str, audit: str) -> str:
+    return h.text + SEPARATOR + proof.rstrip() + "\n" + footer(h, audit)
+
+
+def dump(obj) -> str:
+    return json.dumps(obj, indent=2)

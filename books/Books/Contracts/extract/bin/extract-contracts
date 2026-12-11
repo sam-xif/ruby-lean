@@ -1,0 +1,20 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Print, as JSON, the contracts in a Ruby program and the programs each one is a
+# statement about. `bin/prove-contracts` runs this; see ../extract.rb.
+#
+#   ruby extract-contracts prog.rb
+#
+# Exit status: 0 extracted (a declined contract is listed, with its reason, under
+# "declined"), 3 the program cannot be linked (the reason is on stderr).
+require "json"
+require_relative "../extract"
+
+abort "usage: extract-contracts prog.rb" unless ARGV.length == 1
+begin
+  puts JSON.pretty_generate(ContractExtract.extract(ARGV[0]).to_h)
+rescue ContractExtract::Unsupported => e
+  warn e.message
+  exit 3
+end
