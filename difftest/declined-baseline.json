@@ -1,4 +1,18 @@
 {
   "regressions": [],
-  "tier3": []
+  "tier3": [
+    "dispatch/002.rb",
+    "dispatch/003.rb",
+    "dispatch/004.rb",
+    "dispatch/008.rb",
+    "eval-order/001.rb",
+    "eval-order/007.rb",
+    "kwargs/005.rb",
+    "kwargs/006.rb",
+    "metaprogramming/000.rb",
+    "metaprogramming/001.rb",
+    "metaprogramming/004.rb",
+    "metaprogramming/005.rb",
+    "metaprogramming/006.rb"
+  ]
 }

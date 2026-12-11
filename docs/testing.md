@@ -57,7 +57,7 @@ scripts/check-conformance.sh --save .make/conformance
 The past reproducers and the adversarial programs have no count to compare:
 each was chosen because the model runs it, so the model has to keep running it.
 `difftest/declined-baseline.json` lists, per corpus, the programs the model is
-allowed to decline; today it lists none. In the regressions corpus it covers
+allowed to decline. In the regressions corpus it covers
 only the cases marked `fixed`, since an `open` case reproduces a wrong answer
 that a decline does not lose. After each of the two runs, `difftest declines`
 fails the build if the model declines a program the list does not name, and
