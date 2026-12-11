@@ -24,6 +24,9 @@
   fail a change that weakens a check: a recorded result that fell, a dropped
   check or audited theorem, a new `sorry` or lint suppression, fewer tests.
   `.github/CODEOWNERS` lists the files that define the checks.
+* `Symbol#inspect` and the `key: value` shorthand of `Hash#inspect` leave a
+  non-ASCII Symbol bare, as CRuby does: `p :é` prints `:é`, and `{é: 1}`
+  prints `{é: 1}`. A Symbol holding a non-printing character stays quoted.
 
 ## 0.01
 

@@ -63,17 +63,27 @@ def escapeStringEnc (binary : Bool) (s : String) : String := Id.run do
 
 def escapeString (s : String) : String := escapeStringEnc false s
 
-/-- Identifier-like symbol (`:foo`, `:foo?`) — eligible for the bare
+/-- A character that may continue an identifier in a Symbol that prints bare.
+    CRuby's `rb_str_symname_p` counts every non-ASCII character as an
+    identifier character, but quotes a Symbol that is not printable as a
+    whole, so a non-ASCII character counts only when it is printable:
+    `p :é` prints `:é` and `p :"\u00a0"` prints the bare no-break space, while
+    `p :"\u2028"` prints `:"\u2028"` [V]. -/
+def symbolIdentChar (c : Char) : Bool :=
+  c.isAlphanum || c == '_' || (c.val ≥ 0x80 && unicodePrintable c)
+
+/-- Identifier-like symbol (`:foo`, `:foo?`, `:日本`) — eligible for the bare
     `foo: v` hash-inspect shorthand [V] (operator symbols are NOT:
-    `{:+ => 1}.inspect == "{\"+\": 1}"`). -/
+    `{:+ => 1}.inspect == "{\"+\": 1}"`). A non-ASCII character may also
+    start one (`:é`, `:"\u0301"`); a digit may not (`:"1é"`). -/
 def symbolIdentLike (s : String) : Bool :=
   match s.toList with
   | [] => false
   | c :: rest =>
-    (c.isAlpha || c == '_') &&
+    (symbolIdentChar c && !c.isDigit) &&
     (let core := if rest != [] && ['?', '!', '='].contains (rest.getLast!)
                  then rest.dropLast else rest
-     core.all (fun c => c.isAlphanum || c == '_'))
+     core.all symbolIdentChar)
 
 /-- Printable without quotes in `Symbol#inspect` (identifiers, the variable
     sigils `@x`/`@@x`/`$x` — `p [:@a]` prints `[:@a]`, not `[:"@a"]` [V] — and
