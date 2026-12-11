@@ -30,10 +30,18 @@
 #   classes and modules, Structs, exceptions, and library-defined classes;
 # * an IO argument, a depth limit, a `proc` or `freeze:` argument, and a stream
 #   from an older minor version.
+#
+# The code follows CRuby's marshal.c (4.0.5) so the two can be read side by
+# side. A method named after a C function (`__w_long`, `__r_symlink`,
+# `__path2class`) models that function; every other method says which part of
+# which function it models. The record bytes are commented with marshal.c's
+# `TYPE_` names: they are not constants here, because `Marshal.constants` is
+# CRuby's (`MAJOR_VERSION` and `MINOR_VERSION` only).
 module Marshal
   MAJOR_VERSION = 4
   MINOR_VERSION = 8
 
+  # marshal.c: `marshal_dump`, then `rb_marshal_dump_limited`.
   def self.dump(obj, *rest)
     return __unsupported__("Marshal.dump to an IO or with a depth limit") unless rest.empty?
     # The state is an Array, not a Hash: a Hash holding the value would be
@@ -46,6 +54,7 @@ module Marshal
     st[0]
   end
 
+  # marshal.rb: `Marshal.load`, then marshal.c: `rb_marshal_load_with_proc`.
   def self.load(source, *rest)
     return __unsupported__("Marshal.load with a proc or freeze:") unless rest.empty?
     return __unsupported__("Marshal.load from an IO") unless source.is_a?(String)
@@ -63,9 +72,10 @@ module Marshal
 
   # ── dump ──
 
+  # marshal.c: `w_byte`.
   def self.__w_byte(b, st) = st[0] << b.chr
 
-  # `w_long`: 0; 1..122 as n+5; -123..-1 as n-5; otherwise a byte count (negated
+  # marshal.c: `w_long`. 0; 1..122 as n+5; -123..-1 as n-5; otherwise a byte count (negated
   # for a negative number) and that many little-endian bytes.
   def self.__w_long(n, st)
     if n == 0
@@ -87,22 +97,26 @@ module Marshal
     end
   end
 
+  # marshal.c: `w_bytes`.
   def self.__w_bytes(str, st)
     raw = str.b
     __w_long(raw.bytes.length, st)
     st[0] << raw
   end
 
-  # A new entry in the object table, which `@` links count into.
+  # marshal.c: `w_remember`. A new entry in the object table, which `@` links
+  # count into.
   def self.__w_remember(obj, st)
     st[1].push([obj, st[2]])
     st[2] += 1
   end
 
+  # marshal.c: the `st_lookup(arg->data, ...)` at the head of `w_object`'s
+  # branch for heap objects, which writes a `TYPE_LINK` to an object already seen.
   def self.__w_link?(obj, st)
     st[1].each do |pair|
       if pair[0].equal?(obj)
-        __w_byte(64, st) # '@'
+        __w_byte(64, st) # TYPE_LINK
         __w_long(pair[1], st)
         return true
       end
@@ -110,27 +124,28 @@ module Marshal
     false
   end
 
+  # marshal.c: `w_symbol`, with `w_encivar` for a non-ASCII name.
   def self.__w_symbol(sym, st)
     i = st[5].index(sym)
     unless i.nil?
-      __w_byte(59, st) # ';'
+      __w_byte(59, st) # TYPE_SYMLINK
       __w_long(i, st)
       return
     end
     s = sym.to_s
     ascii = s.bytes.all? { |b| b < 128 }
     return __unsupported__("Marshal.dump of a Symbol in ASCII-8BIT") if !ascii && s.__binary?
-    __w_byte(73, st) unless ascii # 'I'
-    __w_byte(58, st) # ':'
+    __w_byte(73, st) unless ascii # TYPE_IVAR
+    __w_byte(58, st) # TYPE_SYMBOL
     __w_bytes(s, st)
     st[5].push(sym)
     return if ascii
     __w_long(1, st)
     __w_symbol(:E, st)
-    __w_byte(84, st) # 'T'
+    __w_byte(84, st) # TYPE_TRUE
   end
 
-  # CRuby's `w_float`: the shortest round-trip digits, written plainly or with
+  # marshal.c: the digits `w_float` writes. The shortest round-trip digits, written plainly or with
   # an exponent by the same rule as marshal.c. The digits come from
   # `Float#to_s`, which produces the same shortest representation.
   def self.__float_repr(f)
@@ -188,6 +203,8 @@ module Marshal
     d != d && f == f
   end
 
+  # Whether CRuby holds `f` as a flonum (`FLONUM_P`), an immediate with no identity,
+  # rather than as a heap Float.
   def self.__flonum?(f)
     return false if __nan?(f) || __infinite?(f)
     return (1.0 / f) > 0 if f == 0.0
@@ -199,6 +216,8 @@ module Marshal
     a >= lo && a < hi && f != lo
   end
 
+  # marshal.c: `w_object`'s Float cases, the `FLONUM_P` branch and `T_FLOAT`,
+  # around `w_float`.
   def self.__w_float(f, st)
     repr = __float_repr(f)
     if __flonum?(f)
@@ -216,11 +235,14 @@ module Marshal
       st[4][key] = true
       st[2] += 1
     end
-    __w_byte(102, st) # 'f'
+    __w_byte(102, st) # TYPE_FLOAT
     __w_bytes(repr, st)
   end
 
-  # `l`: a sign, the length in 16-bit words, and the magnitude little-endian.
+  # marshal.c: `w_bigfixnum` for an Integer that CRuby holds as a fixnum but that
+  # does not fit in 31 bits, and `w_object`'s `T_BIGNUM` case for one beyond the
+  # fixnum range. `TYPE_BIGNUM`: a sign, the length in 16-bit words, and the
+  # magnitude little-endian.
   def self.__w_bignum(n, st)
     if n >= 4611686018427387904 || n < -4611686018427387904
       key = "l" + n.to_s
@@ -228,7 +250,7 @@ module Marshal
       st[4][key] = true
     end
     st[2] += 1
-    __w_byte(108, st) # 'l'
+    __w_byte(108, st) # TYPE_BIGNUM
     __w_byte(n < 0 ? 45 : 43, st)
     x = n.abs
     bytes = []
@@ -241,17 +263,18 @@ module Marshal
     bytes.each { |b| __w_byte(b, st) }
   end
 
+  # marshal.c: `w_object`.
   def self.__w_object(obj, st)
     kind = __marshal_kind(obj)
     if kind == :nil
-      __w_byte(48, st) # '0'
+      __w_byte(48, st) # TYPE_NIL
     elsif kind == :true
-      __w_byte(84, st) # 'T'
+      __w_byte(84, st) # TYPE_TRUE
     elsif kind == :false
-      __w_byte(70, st) # 'F'
+      __w_byte(70, st) # TYPE_FALSE
     elsif kind == :integer
       if obj >= -1073741824 && obj < 1073741824
-        __w_byte(105, st) # 'i'
+        __w_byte(105, st) # TYPE_FIXNUM
         __w_long(obj, st)
       else
         __w_bignum(obj, st)
@@ -268,6 +291,9 @@ module Marshal
     end
   end
 
+  # marshal.c: the rest of `w_object` for a heap object: the hook checks
+  # (`marshal_dump`, `_dump`), `w_remember`, and the switch on the object's type.
+  # A plain object is `T_OBJECT` with `w_objivar`.
   def self.__w_ref(obj, kind, st)
     if obj.__program_defines?(:marshal_dump) || obj.__program_defines?(:_dump)
       return __unsupported__("Marshal.dump of an object with a marshal_dump or _dump hook")
@@ -284,18 +310,18 @@ module Marshal
     if kind == :string
       __w_string(obj, st)
     elsif kind == :array
-      __w_byte(91, st) # '['
+      __w_byte(91, st) # TYPE_ARRAY
       __w_long(obj.length, st)
       obj.each { |e| __w_object(e, st) }
     elsif kind == :hash
-      __w_byte(123, st) # '{'
+      __w_byte(123, st) # TYPE_HASH
       __w_long(obj.length, st)
       obj.each do |k, v|
         __w_object(k, st)
         __w_object(v, st)
       end
     elsif kind == :range
-      __w_byte(111, st) # 'o'
+      __w_byte(111, st) # TYPE_OBJECT
       __w_symbol(:Range, st)
       __w_long(3, st)
       __w_symbol(:excl, st)
@@ -305,7 +331,7 @@ module Marshal
       __w_symbol(:end, st)
       __w_object(obj.end, st)
     else
-      __w_byte(111, st) # 'o'
+      __w_byte(111, st) # TYPE_OBJECT
       __w_symbol(obj.class.name.to_sym, st)
       __w_long(ivars.length, st)
       ivars.each do |name|
@@ -315,16 +341,18 @@ module Marshal
     end
   end
 
+  # marshal.c: `w_object`'s `T_STRING` case, with the `TYPE_IVAR` wrapper and the
+  # `E` instance variable that `w_encoding` writes.
   def self.__w_string(str, st)
     if str.__binary?
-      __w_byte(34, st) # '"'
+      __w_byte(34, st) # TYPE_STRING
       __w_bytes(str, st)
       return
     end
     if str.bytes.all? { |b| b < 128 }
       return __unsupported__("Marshal.dump of an ASCII-only String (US-ASCII vs UTF-8 is not tracked)")
     end
-    __w_byte(73, st) # 'I'
+    __w_byte(73, st) # TYPE_IVAR
     __w_byte(34, st)
     __w_bytes(str, st)
     __w_long(1, st)
@@ -334,6 +362,7 @@ module Marshal
 
   # ── load ──
 
+  # marshal.c: `r_byte`.
   def self.__r_byte(st)
     raise ArgumentError, "marshal data too short" if st[1] >= st[0].length
     b = st[0][st[1]]
@@ -341,6 +370,7 @@ module Marshal
     b
   end
 
+  # marshal.c: `r_long`.
   def self.__r_long(st)
     c = __r_byte(st)
     c -= 256 if c > 127
@@ -359,7 +389,7 @@ module Marshal
     end
   end
 
-  # The next `len` bytes as an ASCII-8BIT String.
+  # marshal.c: `r_bytes`. The next `len` bytes as an ASCII-8BIT String.
   def self.__r_bytes(st)
     len = __r_long(st)
     raise ArgumentError, "marshal data too short" if st[1] + len > st[0].length
@@ -371,13 +401,15 @@ module Marshal
     s
   end
 
+  # marshal.c: `r_entry`.
   def self.__r_entry(obj, st)
     st[2].push(obj)
     obj
   end
 
-  # Reads the instance variables after an `I` record: only the encoding, `E`.
-  def self.__r_encoding(str, st)
+  # marshal.c: `r_ivar`, reading the instance variables after a `TYPE_IVAR`
+  # record, and `r_ivar_encoding`. Only the encoding, `E`, is modeled.
+  def self.__r_ivar(str, st)
     n = __r_long(st)
     return __unsupported__("Marshal.load of a String with instance variables") unless n == 1
     name = __r_symbol(st)
@@ -393,35 +425,39 @@ module Marshal
     end
   end
 
+  # marshal.c: `r_symreal`.
   def self.__r_symreal(st, encoded)
     s = __r_bytes(st)
     idx = st[3].length
     st[3].push(nil)
-    __r_encoding(s, st) if encoded
+    __r_ivar(s, st) if encoded
     sym = s.to_sym
     st[3][idx] = sym
     sym
   end
 
+  # marshal.c: `r_symbol`.
   def self.__r_symbol(st)
     t = __r_byte(st)
-    if t == 58 # ':'
+    if t == 58 # TYPE_SYMBOL
       __r_symreal(st, false)
-    elsif t == 59 # ';'
+    elsif t == 59 # TYPE_SYMLINK
       __r_symlink(st)
-    elsif t == 73 && __r_byte(st) == 58 # 'I' ':'
+    elsif t == 73 && __r_byte(st) == 58 # TYPE_IVAR, TYPE_SYMBOL
       __r_symreal(st, true)
     else
       __unsupported__("Marshal.load of a malformed symbol")
     end
   end
 
+  # marshal.c: `r_symlink`.
   def self.__r_symlink(st)
     i = __r_long(st)
     return __unsupported__("Marshal.load of a bad symbol link") if i < 0 || i >= st[3].length
     st[3][i]
   end
 
+  # marshal.c: `path2class`.
   def self.__path2class(name)
     k = Object
     path = ""
@@ -434,27 +470,28 @@ module Marshal
     k
   end
 
+  # marshal.c: `r_object`, which is `r_object_for`'s switch on the record type.
   def self.__r_object(st)
     t = __r_byte(st)
-    if t == 48 then nil # '0'
-    elsif t == 84 then true # 'T'
-    elsif t == 70 then false # 'F'
-    elsif t == 105 then __r_long(st) # 'i'
-    elsif t == 58 then __r_symreal(st, false) # ':'
-    elsif t == 59 then __r_symlink(st) # ';'
-    elsif t == 64 # '@'
+    if t == 48 then nil # TYPE_NIL
+    elsif t == 84 then true # TYPE_TRUE
+    elsif t == 70 then false # TYPE_FALSE
+    elsif t == 105 then __r_long(st) # TYPE_FIXNUM
+    elsif t == 58 then __r_symreal(st, false) # TYPE_SYMBOL
+    elsif t == 59 then __r_symlink(st) # TYPE_SYMLINK
+    elsif t == 64 # TYPE_LINK
       i = __r_long(st)
       return __unsupported__("Marshal.load of a bad object link") if i < 0 || i >= st[2].length
       st[2][i]
-    elsif t == 34 then __r_entry(__r_bytes(st), st) # '"'
-    elsif t == 73 # 'I'
+    elsif t == 34 then __r_entry(__r_bytes(st), st) # TYPE_STRING
+    elsif t == 73 # TYPE_IVAR
       inner = __r_byte(st)
-      return __r_symreal(st, true) if inner == 58 # ':' — a Symbol with its encoding
+      return __r_symreal(st, true) if inner == 58 # TYPE_SYMBOL: a Symbol with its encoding
       return __unsupported__("Marshal.load of instance variables on a non-String") unless inner == 34
       str = __r_entry(__r_bytes(st), st)
-      __r_encoding(str, st)
+      __r_ivar(str, st)
       str
-    elsif t == 102 # 'f'
+    elsif t == 102 # TYPE_FLOAT
       s = __r_bytes(st)
       f = if s == "nan" then Float::NAN
           elsif s == "inf" then Float::INFINITY
@@ -462,18 +499,18 @@ module Marshal
           else s.to_f
           end
       __r_entry(f, st)
-    elsif t == 108 # 'l'
+    elsif t == 108 # TYPE_BIGNUM
       sign = __r_byte(st)
       words = __r_long(st)
       x = 0
       (words * 2).times { |i| x += __r_byte(st) * (256**i) }
       __r_entry(sign == 45 ? -x : x, st)
-    elsif t == 91 # '['
+    elsif t == 91 # TYPE_ARRAY
       a = __r_entry([], st)
       return __unsupported__("Marshal.load into an Array whose class redefines push") if a.__program_defines?(:push)
       __r_long(st).times { a.push(__r_object(st)) }
       a
-    elsif t == 123 # '{'
+    elsif t == 123 # TYPE_HASH
       h = __r_entry({}, st)
       return __unsupported__("Marshal.load into a Hash whose class redefines []=") if h.__program_defines?(:[]=)
       __r_long(st).times do
@@ -482,15 +519,17 @@ module Marshal
         if k.__ruby_hash_key? then h.__hash_store(k, v) else h[k] = v end
       end
       h
-    elsif t == 111 # 'o'
+    elsif t == 111 # TYPE_OBJECT
       __r_plain(st)
-    elsif t == 85 || t == 117 # 'U', 'u'
+    elsif t == 85 || t == 117 # TYPE_USRMARSHAL, TYPE_USERDEF
       __unsupported__("Marshal.load of a marshal_load or _load record (user hooks are not modeled yet)")
     else
       __unsupported__("Marshal.load of a " + t.chr.inspect + " record")
     end
   end
 
+  # marshal.c: `r_object_for`'s `TYPE_OBJECT` case: `path2class`,
+  # `obj_alloc_by_klass`, and the instance variables through `r_ivar`'s loop.
   def self.__r_plain(st)
     name = __r_symbol(st).to_s
     klass = __path2class(name)
@@ -509,7 +548,8 @@ module Marshal
     obj
   end
 
-  # CRuby rebuilds a Range from an `o` record through its compat loader: the
+  # marshal.c: `r_fixup_compat` with Range's compat loader (`range_loader` in
+  # range.c). CRuby rebuilds a Range from a `TYPE_OBJECT` record through it: the
   # entry for the record is the finished Range.
   def self.__r_range(st)
     idx = st[2].length
