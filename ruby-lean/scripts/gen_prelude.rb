@@ -15,7 +15,8 @@ require "export"
 core_files = Dir[File.expand_path("../prelude/core/*.rb", __dir__)].sort
 abort "prelude/core/ has no .rb files" if core_files.empty?
 sources = [["core", core_files.map { |p| File.read(p) }.join("\n")]]
-sources += Dir[File.expand_path("../prelude/features/*.rb", __dir__)].sort.map { |p| [File.basename(p, ".rb"), File.read(p)] }
+feature_files = Dir[File.expand_path("../prelude/features/*.rb", __dir__)].sort
+sources += feature_files.map { |p| [File.basename(p, ".rb"), File.read(p)] }
 programs = sources.map do |name, text|
   core, = Desugar.program(text)
   [name, Export.json(core, literal_namespace: "prelude:#{name}")]
