@@ -4,10 +4,10 @@ postcondition's `&&` and `||`, each of which is another test. -/
 abbrev P (a b : Int) : Machine := start (post a b)
 
 theorem s0 (a b : Int) :
-    stepN 43 (P a b) = some ((after 43 (P a b)).test (compare a b == .gt)) := by kernel_rfl
+    stepN 59 (P a b) = some ((after 59 (P a b)).test (compare a b == .gt)) := by kernel_rfl
 
 /-! `a > b`: the result is `a - b`. -/
-abbrev T1 (a b : Int) : Machine := (after 43 (P a b)).test true
+abbrev T1 (a b : Int) : Machine := (after 59 (P a b)).test true
 theorem t1 (a b : Int) :
     stepN 44 (T1 a b) = some ((after 44 (T1 a b)).test (compare (a - b) 0 != .lt)) := by kernel_rfl
 abbrev T2 (a b : Int) : Machine := (after 44 (T1 a b)).test true
@@ -22,7 +22,7 @@ theorem t3_value (a b : Int) : (outcome (after 6 (T3 a b))).1 = .bool (a - b == 
 
 
 /-! `a ≤ b`: the result is `b - a`. -/
-abbrev F1 (a b : Int) : Machine := (after 43 (P a b)).test false
+abbrev F1 (a b : Int) : Machine := (after 59 (P a b)).test false
 theorem f1 (a b : Int) :
     stepN 44 (F1 a b) = some ((after 44 (F1 a b)).test (compare (b - a) 0 != .lt)) := by kernel_rfl
 abbrev F2 (a b : Int) : Machine := (after 44 (F1 a b)).test true
@@ -46,8 +46,7 @@ theorem f4_value (a b : Int) : (outcome (after 6 (F3 a b true))).1 = .bool (b - 
 
 /-! The two branches, with the tests' values decided by the arithmetic. -/
 
-theorem proof : Statement := by
-  intro a b _
+theorem post_ok (a b : Int) : Accepts (post a b) := by
   by_cases h : b < a
   · have e0 : (compare a b == .gt) = true := by rw [cmp_gt]; simp [h]
     have e1 : (compare (a - b) 0 != .lt) = true := by rw [cmp_ne_lt]; simp; omega
@@ -66,3 +65,38 @@ theorem proof : Statement := by
     · have e2 : (b - a == a - b) = false := by rw [beq_int]; simp; omega
       exact Accepts.of_outcome (stepN_add (stepN_test r e2) (f3 a b)) (f3_done a b)
         (by rw [f3_value]; simp)
+
+/-! The frame: `setup` runs straight through; the call, continued from it, tests
+`a > b` once and finishes either way without writing an old object. -/
+
+abbrev C0 (a b : Int) := (outcome (after 59 (start (setup a b)))).2
+abbrev R (a b : Int) := resume (C0 a b) (call a b)
+abbrev FP (a b : Int) := footprint (C0 a b) (outcome (after 59 (start (setup a b)))).1
+
+theorem m0 (a b : Int) : stepN 59 (start (setup a b)) = some (after 59 (start (setup a b))) := by
+  kernel_rfl
+theorem m0_done (a b : Int) :
+    stepFn (after 59 (start (setup a b))) =
+      .done (outcome (after 59 (start (setup a b)))).1 (outcome (after 59 (start (setup a b)))).2 := by
+  kernel_rfl
+theorem g0 (a b : Int) :
+    stepN 13 (R a b) = some ((after 13 (R a b)).test (compare a b == .gt)) := by kernel_rfl
+
+abbrev G (a b : Int) (t : Bool) := (after 13 (R a b)).test t
+
+theorem arm (a b : Int) (t : Bool) : stepN 7 (G a b t) = some (after 7 (G a b t)) := by
+  cases t <;> kernel_rfl
+theorem arm_done (a b : Int) (t : Bool) :
+    stepFn (after 7 (G a b t)) = .done (outcome (after 7 (G a b t))).1 (outcome (after 7 (G a b t))).2 := by
+  cases t <;> kernel_rfl
+theorem arm_view (a b : Int) (t : Bool) :
+    oldView (FP a b) (C0 a b).heap.objs.size (outcome (after 7 (G a b t))).2 =
+      oldView (FP a b) (C0 a b).heap.objs.size (C0 a b) := by
+  cases t <;> kernel_rfl
+
+theorem frame (a b : Int) : Modifies (setup a b) (call a b) := by
+  have r := stepN_add (stepN_test (g0 a b) rfl) (arm a b (compare a b == .gt))
+  exact Modifies.intro (Runs.of_outcome (m0 a b) (m0_done a b))
+    (returns_of_outcome r (arm_done a b _)) (Unchanged.of_view (arm_view a b _))
+
+theorem proof : Statement := fun a b _ => ⟨post_ok a b, frame a b⟩
