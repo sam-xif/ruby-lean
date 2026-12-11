@@ -149,8 +149,68 @@ class TestExtract < Minitest::Test
       "no receiver to call it on" => contract_in("pre { |x| true }\n  def f(x) = x", kind: "module"),
       "plain parameters" => contract_in("pre { |x, *y| true }\n  def self.f(x) = x"),
       "the pre block is empty" => contract_in("pre { |x| }\n  def self.f(x) = x"),
-      "cannot read the sig" => contract_in("pre { |x| true }\n  def self.f(x) = x", sig: "sig { 1; 2 }")
+      "cannot read the sig" => contract_in("pre { |x| true }\n  def self.f(x) = x", sig: "sig { 1; 2 }"),
+      "one Array literal" => contract_in("modifies { |x| K::LOG }\n  def self.f(x) = x"),
+      "not defined at the top level" => contract_in("modifies { |x| [LOG] }\n  def self.f(x) = x"),
+      "the modifies block reads @v" => contract_in("modifies { |x| [@v] }\n  def self.f(x) = x")
     }.each do |reason, src|
+      assert_includes declined(src), reason, src
+    end
+  end
+
+  def test_two_modifies_blocks_are_refused
+    e = assert_raises(ContractExtract::Unsupported) do
+      extract("main.rb" => contract_in("modifies { |x| [] }\n  modifies { |x| [] }\n  def self.f(x) = x"))
+    end
+    assert_match(/two `modifies` blocks/, e.message)
+  end
+
+  TALLY = <<~RUBY
+    class K
+      LOG = []
+
+      sig { params(x: Integer).returns(Integer) }
+      modifies { |_x| [K::LOG] }
+      def self.f(x)
+        LOG.push(x)
+        x
+      end
+    end
+  RUBY
+
+  def test_modifies_programs
+    c = extract("main.rb" => TALLY)["contracts"][0]
+    s0 = ContractExtract::SENTINELS[0]
+    assert_equal "[K::LOG]", c["modifies_source"]
+    assert_equal %w[true true], [c["pre_source"], c["post_source"]]
+    assert c["setup_program"].end_with?("$contract_recv__ = K\n_x = #{s0}\n[K::LOG]\n"), c["setup_program"]
+    assert_equal "$contract_recv__.f(#{s0})\n", c["call_program"]
+    refute_includes c["setup_program"], "modifies"
+  end
+
+  def test_setup_and_call_run_under_cruby
+    c = extract("main.rb" => TALLY)["contracts"][0]
+    s0 = ContractExtract::SENTINELS[0].to_s
+    b = TOPLEVEL_BINDING.dup
+    Object.send(:remove_const, :K) if defined?(K)
+    list = b.eval(c["setup_program"].gsub(s0, "5"))
+    assert_equal [[]], list
+    assert_equal 5, b.eval(c["call_program"].gsub(s0, "5"))
+    assert_equal [[5]], list
+  ensure
+    Object.send(:remove_const, :K) if defined?(K)
+  end
+
+  def test_modifies_defaults_to_nothing_and_self_is_the_receiver
+    plain = extract("main.rb" => contract_in("pre { |x| true }\n  def self.f(x) = x"))["contracts"][0]
+    assert_equal "[]", plain["modifies_source"]
+    assert plain["setup_program"].end_with?("\n[]\n")
+    src = contract_in("modifies { |x| [self, x] }\n  def f(x) = x")
+    c = extract("main.rb" => src)["contracts"][0]
+    assert_includes c["setup_program"], "$contract_recv__ = K.new\n"
+    assert c["setup_program"].end_with?("[$contract_recv__, x]\n"), c["setup_program"]
+    singleton = extract("main.rb" => contract_in("modifies { |x| [self] }\n  def self.f(x) = x"))["contracts"][0]
+    assert_includes singleton["setup_program"], "$contract_recv__ = K\n" do |reason, src|
       assert_includes declined(src), reason, src
     end
   end
@@ -202,6 +262,13 @@ class TestRuntime < Minitest::Test
       def loop_check(n)
         invariant { n < 3 }
       end
+
+      modifies { |_n| [] }
+      def self.framed(n) = n
+
+      modifies { |_n| [] }
+      post { |_n, r| r.positive? }
+      def self.framed_bad(n) = n
     end
   end
 
@@ -213,5 +280,7 @@ class TestRuntime < Minitest::Test
     assert_raises(Contracts::PostconditionFailed) { k.bad(-1) }
     assert_nil k.new.loop_check(1)
     assert_raises(Contracts::InvariantFailed) { k.new.loop_check(5) }
+    assert_equal(-1, k.framed(-1))
+    assert_raises(Contracts::PostconditionFailed) { k.framed_bad(-1) }
   end
 end

@@ -27,6 +27,8 @@ def contract(**kw) -> dict:
         "pre_source": "n >= 0", "post_source": "2 * t == n * (n + 1)", "invariants": [],
         "pre_program": f"n = {S[0]}\n(n >= 0\n)\n",
         "post_program": f"r = Arith.sum_to({S[0]})\nn = {S[0]}\n(r)\n", "warnings": [],
+        "modifies_source": "[]", "setup_program": f"$contract_recv__ = Arith\nn = {S[0]}\n[]\n",
+        "call_program": f"$contract_recv__.sum_to({S[0]})\n",
     }  # fmt: skip
     c.update(kw)
     return c
@@ -92,15 +94,25 @@ def test_header():
     assert hd.name == "ArithSumTo"
     assert hd.binder == "(n : Int)"
     assert hd.apply("post") == "post n"
-    assert "def Statement : Prop :=\n  ∀ (n : Int), Accepts (pre n) → Accepts (post n)" in hd.text
-    assert f'#guard exports "{{\\"v\\":1}}" (pre ({S[0]}))' in hd.text
+    statement = "∀ (n : Int), Accepts (pre n) → Accepts (post n) ∧ Modifies (setup n) (call n)"
+    assert f"def Statement : Prop :=\n  {statement}" in hd.text
+    for kind in lean.KINDS:
+        assert f'#guard exports "{{\\"v\\":1}}" ({kind} ({S[0]}))' in hd.text
+        assert f"(fun (a : Int) => {kind} a)" in hd.text
     assert "fun a => h a" in hd.text
+    assert "modifies { [] }" in hd.text
 
 
 def test_header_without_arguments():
-    c = contract(params=[], types=[], pre_program="(true)\n", post_program="(true)\n")
+    c = contract(
+        params=[], types=[], pre_program="(true)\n", post_program="(true)\n",
+        setup_program="[]\n", call_program="$contract_recv__.f()\n",
+    )  # fmt: skip
     hd = header(c, "RubyCore.Expr.nil")
-    assert "def Statement : Prop :=\n  Accepts (pre) → Accepts (post)" in hd.text
+    assert (
+        "def Statement : Prop :=\n  Accepts (pre) → Accepts (post) ∧ Modifies (setup) (call)"
+        in hd.text
+    )
     assert "returns(Integer)" in hd.text
     assert hd.binder == ""
 

@@ -24,7 +24,18 @@
 #     end
 #   end
 #
-# `pre` and `post` attach to the next method the class or module defines, and
+# A method may also say which objects that existed before the call it may
+# change, as an Array:
+#
+#   modifies { |x| [Tally::LOG] }
+#
+# The block takes the method's parameters, and `self` in it is the receiver.
+# Constants in it are read at the top level, so write them in full. Without a
+# `modifies`, a method may change no object that existed before the call; it may
+# change the objects it allocates. `modifies` is not checked at run time: only a
+# proof checks it.
+#
+# `pre`, `post` and `modifies` attach to the next method the class or module defines, and
 # that method then raises `Contracts::PreconditionFailed` when called with
 # arguments the precondition rejects, and `Contracts::PostconditionFailed` when
 # its result fails the postcondition. `invariant { … }` raises
@@ -82,6 +93,11 @@ module Contracts
     nil
   end
 
+  def modifies(&block)
+    contract_pending[:modifies] = block
+    nil
+  end
+
   def method_added(name)
     super
     contract_attach(self, name)
@@ -100,7 +116,7 @@ module Contracts
 
   def contract_attach(target, name)
     pending = @contract_pending
-    return if pending.nil? || pending.empty?
+    return if pending.nil? || (pending.keys - [:modifies]).empty?
 
     @contract_pending = nil
     target.prepend(Contracts.wrapper(name, pending[:pre], pending[:post]))

@@ -111,20 +111,27 @@ You prove contracts on Ruby methods in Lean, against an executable model of Ruby
 
 ## The task
 
-A contract is a `pre` and a `post` block on a method with a Sorbet `sig`. The
-prover has turned it into a Lean file whose header defines
+A contract is a `pre`, a `post` and a `modifies` block (each optional) on a method
+with a Sorbet `sig`. The prover has turned it into a Lean file whose header defines
 
   * `pre a₁ … aₙ : Expr`  — the program that loads the method's definitions, binds
     the precondition's parameters to the integer arguments, and evaluates it;
   * `post a₁ … aₙ : Expr` — the program that loads the definitions, calls the method
     on the arguments, binds the postcondition's parameters to the arguments and the
     result, and evaluates `result.is_a?(<return type>) && (<postcondition>)`;
-  * `Statement : Prop := ∀ a₁ … aₙ, Accepts (pre a₁ … aₙ) → Accepts (post a₁ … aₙ)`.
+  * `setup a₁ … aₙ : Expr` — the program that loads the definitions, stores the
+    receiver in `$contract_recv__`, and ends with the `modifies` Array (`[]` when
+    the method has none);
+  * `call a₁ … aₙ : Expr` — the call `$contract_recv__.m(a₁, …, aₙ)` alone;
+  * `Statement : Prop := ∀ a₁ … aₙ, Accepts (pre …) → Accepts (post …) ∧ Modifies (setup …) (call …)`.
 
 `Accepts p` means: `p`, started the way `rubycore` starts it (`start p`, on the
 booted core library), terminates normally with a truthy value. So the statement
 is total correctness: from any arguments the precondition accepts, the call
-terminates without raising and the postcondition holds.
+terminates without raising and the postcondition holds. `Modifies setup call`
+is the frame: `setup` runs to `m₀`, `call` continued from `m₀` (`resume m₀ call`)
+returns in `m₁`, and every object of `m₀` outside the `modifies` list is
+unchanged in `m₁`.
 
 Your job is Lean text that defines `theorem proof : Statement`. Submit it with
 `check_proof`. The prover then appends `contract_holds : Statement := proof`
@@ -181,7 +188,21 @@ on a value it cannot decide (`a > b` for variables `a`, `b`).
      where `pre_run` is `stepN 35 … = some (after 35 …)` by `kernel_rfl`,
      `pre_done` is `stepFn (after 35 …) = .done (outcome …).1 (outcome …).2`,
      and `pre_value` is `(outcome …).1 = .bool (compare n 0 != .lt)`.
-  6. A loop: the inductive-invariant method. Choose the loop head as a cut
+  6. The frame. Run `start (setup …)` to its end like any program (it has no
+     branches unless the `modifies` block does): `s0 : stepN k (start (setup …)) =
+     some (after k …)` and its `.done`. Let `C0 := (outcome (after k …)).2`. Run
+     `resume C0 (call …)` the same way, splitting at the call's tests as in
+     step 2. In each branch, finish with
+
+         Modifies.intro (Runs.of_outcome s0 s0_done)
+           (returns_of_outcome r r_done) (Unchanged.of_view v)
+
+     where `v : oldView FP C0.heap.objs.size m₁ = oldView FP C0.heap.objs.size C0`
+     with `FP := footprint C0 (outcome (after k …)).1`, proved by `kernel_rfl`.
+     If `kernel_rfl` refuses `v`, the call writes an object the list does not
+     name: say so rather than trying further. The worked proof below ends with a
+     frame.
+  7. A loop: the inductive-invariant method. Choose the loop head as a cut
      point, write the machine there as a function of the loop variables (see
      `loopHead` in `Books/FastPower/Fast/Proof.lean`: the frame that holds the
      method's locals is updated with `set!`; `#eval Books.trace 400 (start (post 3))`
@@ -194,6 +215,8 @@ Work in small checked steps: state a few segment theorems, run them with
 `run_lean`, and fix what fails, before writing the final assembly. Each Lean run
 takes tens of seconds; batch what you can. `abbrev` names for the machines keep
 statements short. `set_option maxRecDepth` and `maxHeartbeats` are already set.
+Prove `post` and the frame as two theorems and combine them:
+`theorem proof : Statement := fun a b _ => ⟨post_ok a b, frame a b⟩`.
 When `check_proof` answers `ACCEPTED` you are done.
 
 ## Contract.lean (the library; already imported)

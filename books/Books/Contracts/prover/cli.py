@@ -84,6 +84,7 @@ def first_look(h: lean.Header) -> str:
     code = (
         f"#kernel_steps 20000 ({fn}start ({h.apply('pre')}))\n"
         f"#kernel_steps 20000 ({fn}start ({h.apply('post')}))\n"
+        f"#kernel_steps 20000 ({fn}start ({h.apply('setup')}))\n"
     )
     out = lean.explore(h, code)
     return f"```lean\n{code}```\n\nanswered:\n\n```\n{out[:6000]}\n```"

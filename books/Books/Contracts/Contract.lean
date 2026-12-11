@@ -12,19 +12,26 @@ post { |b, n, result| result == b ** n }
 def power(b, n) … end
 ```
 
-`bin/prove-contracts` turns each contract into two Ruby programs over the same
+`bin/prove-contracts` turns each contract into Ruby programs over the same
 definitions, with the arguments as integer variables `a₀ a₁ …`:
 
 * `pre a`: load the definitions, bind the precondition block's parameters to
   `a`, evaluate its body;
 * `post a`: load the definitions, bind the method's arguments to `a`, call the
   method, bind the postcondition block's parameters to `a` and the result, and
-  evaluate its body.
+  evaluate its body;
+* `setup a`: load the definitions, bind the receiver, and evaluate the
+  `modifies` list, an Array of the objects the call may change (empty when the
+  method has no `modifies`);
+* `call a`: the call itself, continued from where `setup a` ends.
 
 The contract holds when, for every `a`, if `pre a` terminates normally with a
-truthy value then so does `post a` (`Holds`). That is total correctness: `post a`
-terminating normally means the call itself terminated, without raising, without
-reaching anything the model does not support, and without getting stuck.
+truthy value then so does `post a`, and the call changes no object that existed
+before it other than those its `modifies` list names (`Holds`). That is total
+correctness: `post a` terminating normally means the call itself terminated,
+without raising, without reaching anything the model does not support, and
+without getting stuck. Objects the call allocates are new, and free to change.
+The frame covers heap objects only: globals and output are not part of it.
 
 The precondition and the call each run on their own copy of the definitions'
 machine, so nothing the precondition does can affect the call. A precondition
@@ -47,10 +54,36 @@ def Truthy (v : Value) : Prop := v.truthy = true
     value. -/
 def Accepts (program : Expr) : Prop := ∃ v m', Runs program v m' ∧ Truthy v
 
+/-- The objects a `modifies` list names: the references among the elements of the
+    Array `v` in `m`. A value that is not an Array names nothing. -/
+def footprint (m : Machine) (v : Value) : List ObjId :=
+  match v with
+  | .ref a =>
+    match (m.heap.get a).payload with
+    | .arr es => es.toList.filterMap fun | .ref o => some o | _ => none
+    | _ => []
+  | _ => []
+
+/-- Every object of `m₀` outside `fp` is the same object in `m₁`. Objects allocated
+    after `m₀` are not constrained. -/
+def Unchanged (fp : List ObjId) (m₀ m₁ : Machine) : Prop :=
+  ∀ o, o < m₀.heap.objs.size → o ∉ fp → m₁.heap.get o = m₀.heap.get o
+
+/-- `m`, finished, continued with `e` in the same frame: what the model does at the
+    top level of a program after one statement and before the next. -/
+def resume (m : Machine) (e : Expr) : Machine := { m with ctl := .eval e, kont := [] }
+
+/-- **The frame condition.** `setup` ends in the machine `m₀`, with the `modifies`
+    list as its value; the call, continued from `m₀`, ends in `m₁`. Every object of
+    `m₀` the list does not name is unchanged in `m₁`. -/
+def Modifies (setup call : Expr) : Prop :=
+  ∃ fp m₀ r m₁, Runs setup fp m₀ ∧ Returns (resume m₀ call) r m₁ ∧
+    Unchanged (footprint m₀ fp) m₀ m₁
+
 /-- **A contract holds.** For every input `a`, if the precondition program accepts
-    `a` then so does the postcondition program. -/
-def Holds {α : Type} (pre post : α → Expr) : Prop :=
-  ∀ a, Accepts (pre a) → Accepts (post a)
+    `a` then so does the postcondition program, and the call meets its frame. -/
+def Holds {α : Type} (pre post setup call : α → Expr) : Prop :=
+  ∀ a, Accepts (pre a) → Accepts (post a) ∧ Modifies (setup a) (call a)
 
 /-! ## Truthiness -/
 
@@ -235,6 +268,13 @@ theorem Runs.of_outcome {p : Expr} {k : Nat} {m₁ : Machine}
     (hd : stepFn m₁ = .done (outcome m₁).1 (outcome m₁).2) :
     Runs p (outcome m₁).1 (outcome m₁).2 := Runs.of_stepN h hd
 
+/-- The same for a machine other than a program's start: a call continued with
+    `resume`. -/
+theorem returns_of_outcome {m m₁ : Machine} {k : Nat}
+    (h : stepN k m = some m₁)
+    (hd : stepFn m₁ = .done (outcome m₁).1 (outcome m₁).2) :
+    Returns m (outcome m₁).1 (outcome m₁).2 := Returns.of_reaches (Reaches.of_stepN h) hd
+
 /-- The usual end of a contract proof: the program reaches `m₁`, the transition
     from `m₁` finishes it, and its value is truthy. -/
 theorem Accepts.of_outcome {p : Expr} {k : Nat} {m₁ : Machine}
@@ -267,6 +307,52 @@ theorem cmp_ne_gt (x y : Int) : (compare x y != .gt) = decide (x ≤ y) := by
 
 theorem beq_int (x y : Int) : (x == y) = decide (x = y) := by
   by_cases h : x = y <;> simp [h]
+
+/-! ## Proving a frame
+
+The heap the prelude boots is small (about a hundred objects), and the kernel can
+compare two machines' views of it. `oldView fp n m` lists the first `n` objects of
+`m` with those in `fp` blanked out; `Unchanged.of_view` turns an equality of two
+views, proved by `kernel_rfl`, into `Unchanged`. -/
+
+/-- Objects `i, i+1, …` of a heap, as a list, with those in `fp` blanked out. -/
+def maskFrom (fp : List ObjId) : Nat → List Object → List (Option Object)
+  | _, [] => []
+  | i, o :: os => (if i ∈ fp then none else some o) :: maskFrom fp (i + 1) os
+
+/-- The first `n` objects of `m`, with those in `fp` blanked out. One pass over the
+    heap, so the kernel evaluates `m` once. -/
+def oldView (fp : List ObjId) (n : Nat) (m : Machine) : List (Option Object) :=
+  maskFrom fp 0 (m.heap.objs.toList.take n)
+
+theorem maskFrom_getElem? (fp : List ObjId) :
+    ∀ (os : List Object) (i k : Nat), (maskFrom fp i os)[k]? =
+      os[k]?.map fun o => if i + k ∈ fp then none else some o
+  | [], _, _ => by simp [maskFrom]
+  | o :: os, i, 0 => by simp [maskFrom]
+  | o :: os, i, k + 1 => by
+    simp only [maskFrom, List.getElem?_cons_succ, maskFrom_getElem? fp os (i + 1) k]
+    rw [show i + 1 + k = i + (k + 1) by omega]
+
+theorem Unchanged.of_view {fp : List ObjId} {m₀ m₁ : Machine}
+    (h : oldView fp m₀.heap.objs.size m₁ = oldView fp m₀.heap.objs.size m₀) :
+    Unchanged fp m₀ m₁ := by
+  intro o ho hn
+  have := congrArg (fun l => l[o]?) h
+  simp only [oldView, maskFrom_getElem?, List.getElem?_take, ho, if_true, Nat.zero_add, hn,
+    if_false, Array.getElem?_toList] at this
+  have he : m₁.heap.objs[o]? = m₀.heap.objs[o]? :=
+    Option.map_injective (fun _ _ h => Option.some.inj h) this
+  simp only [Heap.get, Array.getD_eq_getD_getElem?, he]
+
+theorem Unchanged.of_heap {fp : List ObjId} {m₀ m₁ : Machine} (h : m₁.heap = m₀.heap) :
+    Unchanged fp m₀ m₁ := by
+  intro o _ _; rw [h]
+
+theorem Modifies.intro {setup call : Expr} {fp r : Value} {m₀ m₁ : Machine}
+    (h₀ : Runs setup fp m₀) (h₁ : Returns (resume m₀ call) r m₁)
+    (h : Unchanged (footprint m₀ fp) m₀ m₁) : Modifies setup call :=
+  ⟨fp, m₀, r, m₁, h₀, h₁, h⟩
 
 /-! ## The link to the desugarer -/
 

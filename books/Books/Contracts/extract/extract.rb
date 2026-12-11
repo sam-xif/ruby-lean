@@ -9,6 +9,10 @@
 #   post:  the definitions; the method called on the arguments; the
 #          postcondition block's parameters bound to the arguments and the
 #          result; the sig's return type checked; the postcondition's body.
+#   setup: the definitions; the receiver stored in `$contract_recv__`; the
+#          `modifies` block's parameters bound to the arguments; its Array.
+#   call:  `$contract_recv__` called on the arguments, continued from where
+#          `setup` ends.
 #
 # The arguments are integer literals chosen not to occur anywhere else
 # (`SENTINELS`), so a later stage can replace them with variables.
@@ -41,6 +45,7 @@ module ContractExtract
   }.freeze
 
   RESULT = "contract_result__"
+  RECEIVER = "$contract_recv__"
 
   # A reason a program or a contract is declined.
   class Unsupported < StandardError; end
@@ -50,7 +55,8 @@ module ContractExtract
   # One contract, as the prover needs it.
   Contract = Struct.new(
     :id, :owner, :method_name, :kind, :file, :line, :params, :types, :returns,
-    :pre_source, :post_source, :invariants, :pre_program, :post_program, :warnings,
+    :pre_source, :post_source, :modifies_source, :invariants, :pre_program, :post_program,
+    :setup_program, :call_program, :warnings,
     keyword_init: true
   ) do
     def to_h
@@ -136,14 +142,12 @@ module ContractExtract
 
     def annotation?(node)
       ContractExtract.sig_call?(node) || ContractExtract.annotation_mixin?(node) ||
-        ContractExtract.block_call?(node, :pre, :post, :invariant)
+        ContractExtract.block_call?(node, :pre, :post, :modifies, :invariant)
     end
   end
 
   # Checks that a contract's body mentions nothing but its own parameters.
   class SelfReference < Prism::Visitor
-    attr_reader :problems, :warnings
-
     PURE = %i[
       + - * / % ** == != < <= > >= <=> ! & | ^ << >> -@ +@ abs even? odd? zero? positive? negative?
       is_a? kind_of? instance_of? nil? between? clamp min max divmod fdiv pred succ gcd lcm
@@ -151,10 +155,26 @@ module ContractExtract
       to_i to_s to_a eql? equal? floor ceil round truncate pow
     ].freeze
 
-    def initialize
+    attr_reader :problems, :warnings, :selves, :constants
+
+    # `allow_self`: `self` is allowed, and its occurrences are collected.
+    def initialize(allow_self: false)
       @problems = []
       @warnings = []
-      super
+      @allow_self = allow_self
+      @selves = []
+      @constants = []
+      super()
+    end
+
+    def visit_constant_read_node(node)
+      @constants << node
+    end
+
+    def visit_constant_path_node(node)
+      root = node
+      root = root.parent while root.is_a?(Prism::ConstantPathNode) && root.parent
+      @constants << root if root.is_a?(Prism::ConstantReadNode)
     end
 
     def visit_call_node(node)
@@ -170,8 +190,12 @@ module ContractExtract
       @problems << "reads #{node.name}; a contract may mention only its block's parameters"
     end
 
-    def visit_self_node(_node)
-      @problems << "mentions self; a contract may mention only its block's parameters"
+    def visit_self_node(node)
+      if @allow_self
+        @selves << node
+      else
+        @problems << "mentions self; a contract may mention only its block's parameters"
+      end
     end
 
     %i[yield return break next redo retry].each do |kind|
@@ -189,6 +213,7 @@ module ContractExtract
       @dropped = []
       @contracts = []
       @declined = []
+      @toplevel = []
     end
 
     def run(entry)
@@ -274,6 +299,13 @@ module ContractExtract
     end
 
     def keep(stmt, path, source)
+      case stmt
+      when Prism::ClassNode, Prism::ModuleNode
+        path_node = stmt.constant_path
+        path_node = path_node.parent while path_node.is_a?(Prism::ConstantPathNode) && path_node.parent
+        @toplevel << path_node.name.to_s if path_node.respond_to?(:name)
+      when Prism::ConstantWriteNode then @toplevel << stmt.name.to_s
+      end
       collect_contracts(stmt, path, [])
       stripper = Stripper.new
       stmt.accept(stripper)
@@ -291,7 +323,7 @@ module ContractExtract
       out.force_encoding(Encoding::UTF_8)
     end
 
-    # Walk class and module bodies in order; a `sig`, `pre` or `post` attaches
+    # Walk class and module bodies in order; a `sig`, `pre`, `post` or `modifies` attaches
     # to the next `def` in the same body.
     def collect_contracts(node, path, nesting)
       case node
@@ -309,7 +341,7 @@ module ContractExtract
     def annotate(stmt, path, nesting, in_module, pending)
       if ContractExtract.sig_call?(stmt)
         pending.merge(sig: stmt)
-      elsif ContractExtract.block_call?(stmt, :pre, :post)
+      elsif ContractExtract.block_call?(stmt, :pre, :post, :modifies)
         key = stmt.name
         if pending[key]
           raise Unsupported,
@@ -318,7 +350,7 @@ module ContractExtract
 
         pending.merge(key => stmt)
       elsif stmt.is_a?(Prism::DefNode)
-        if pending[:pre] || pending[:post]
+        if pending[:pre] || pending[:post] || pending[:modifies]
           @contracts << pending.merge(def: stmt, file: path, line: stmt.location.start_line,
                                       name: stmt.name.to_s, owner: nesting.join("::"), in_module: in_module)
         end
@@ -356,14 +388,17 @@ module ContractExtract
       warnings = []
       pre_names, pre_body = block_parts(c[:pre], params, "pre", where, warnings)
       post_names, post_body = block_parts(c[:post], params + ["result"], "post", where, warnings)
+      mod_names, mod_body = modifies_parts(c[:modifies], params, where, warnings)
       args = SENTINELS.first(params.length)
 
       Contract.new(
         id: index, owner: c[:owner], method_name: c[:name], kind: defn.receiver ? "singleton" : "instance",
         file: c[:file], line: c[:line], params: params, types: types, returns: returns,
-        pre_source: pre_body, post_source: post_body, invariants: invariants(defn),
+        pre_source: pre_body, post_source: post_body, modifies_source: mod_body, invariants: invariants(defn),
         pre_program: pre_program(definitions, pre_names, args, pre_body),
         post_program: post_program(definitions, receiver, c[:name], args, post_names, post_body, returns),
+        setup_program: setup_program(definitions, receiver, mod_names, args, mod_body),
+        call_program: "#{RECEIVER}.#{c[:name]}(#{args.join(", ")})\n",
         warnings: warnings
       )
     end
@@ -446,7 +481,7 @@ module ContractExtract
 
     # The block's parameter names and its body's source. A missing block is
     # `true`, with the method's own parameter names.
-    def block_parts(call, defaults, kind, where, warnings)
+    def block_parts(call, defaults, kind, where, warnings, allow_self: false)
       return [defaults, "true"] if call.nil?
 
       arity = defaults.length
@@ -464,12 +499,40 @@ module ContractExtract
       body = block.body
       raise Unsupported, "#{where}: the #{kind} block is empty" if body.nil?
 
-      check = SelfReference.new
+      check = SelfReference.new(allow_self: allow_self)
       body.accept(check)
       raise Unsupported, "#{where}: the #{kind} block #{check.problems.first}" if check.problems.any?
 
       warnings.concat(check.warnings.map { |w| "#{kind}: #{w}" })
-      [names, body.slice]
+      return [names, body.slice] unless allow_self
+
+      [names, body, check]
+    end
+
+    # The `modifies` block's parameter names and its Array, with `self` written
+    # as the receiver. A missing block is the empty Array.
+    def modifies_parts(call, params, where, warnings)
+      return [params, "[]"] if call.nil?
+
+      names, body, check = block_parts(call, params, "modifies", where, warnings, allow_self: true)
+      list = body.body.length == 1 ? body.body[0] : nil
+      unless list.is_a?(Prism::ArrayNode)
+        raise Unsupported, "#{where}: the modifies block must be one Array literal, `[…]`"
+      end
+
+      check.constants.each do |const|
+        next if @toplevel.include?(const.name.to_s)
+
+        raise Unsupported, "#{where}: the modifies block reads `#{const.slice}`, which is not defined at the " \
+                           "top level; constants in it are read there, so write the full path"
+      end
+      edits = check.selves.map { |n| Edit.new(n.location.start_offset, n.location.end_offset, RECEIVER) }
+      text = list.slice.dup.force_encoding(Encoding::BINARY)
+      base = list.location.start_offset
+      edits.sort_by(&:start).reverse_each do |e|
+        text[(e.start - base)...(e.finish - base)] = e.text
+      end
+      [names, text.force_encoding(Encoding::UTF_8)]
     end
 
     def pre_program(definitions, names, args, body)
@@ -481,6 +544,10 @@ module ContractExtract
       check = RETURN_CHECKS[returns]
       test = check ? "(#{format(check, r: RESULT)}) && (#{body}\n)" : "(#{body}\n)"
       [definitions, call, binds(names, args + [RESULT]), test].reject(&:empty?).join("\n") << "\n"
+    end
+
+    def setup_program(definitions, receiver, names, args, list)
+      [definitions, "#{RECEIVER} = #{receiver}", binds(names, args), list].reject(&:empty?).join("\n") << "\n"
     end
 
     def binds(names, values)
