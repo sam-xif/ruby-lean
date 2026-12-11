@@ -56,6 +56,22 @@ module Contracts
     base.extend(Checks)
   end
 
+  # A module whose `name` checks the contract around the method it overrides.
+  def self.wrapper(name, pre, post)
+    Module.new do
+      define_method(name) do |*args, &blk|
+        raise PreconditionFailed, "precondition of #{name} failed for #{args.inspect}" if pre && !pre.call(*args)
+
+        result = super(*args, &blk)
+        if post && !post.call(*args, result)
+          raise PostconditionFailed, "postcondition of #{name} failed for #{args.inspect} => #{result.inspect}"
+        end
+
+        result
+      end
+    end
+  end
+
   def pre(&block)
     contract_pending[:pre] = block
     nil
@@ -88,21 +104,5 @@ module Contracts
 
     @contract_pending = nil
     target.prepend(Contracts.wrapper(name, pending[:pre], pending[:post]))
-  end
-
-  # A module whose `name` checks the contract around the method it overrides.
-  def self.wrapper(name, pre, post)
-    Module.new do
-      define_method(name) do |*args, &blk|
-        raise PreconditionFailed, "precondition of #{name} failed for #{args.inspect}" if pre && !pre.call(*args)
-
-        result = super(*args, &blk)
-        if post && !post.call(*args, result)
-          raise PostconditionFailed, "postcondition of #{name} failed for #{args.inspect} => #{result.inspect}"
-        end
-
-        result
-      end
-    end
   end
 end

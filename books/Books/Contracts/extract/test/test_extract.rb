@@ -1,0 +1,217 @@
+# frozen_string_literal: true
+
+# Unit tests for the contract extractor and the CRuby runtime.
+#
+#   ruby books/Books/Contracts/extract/test/test_extract.rb
+require "minitest/autorun"
+require "tmpdir"
+require "json"
+require_relative "../extract"
+
+RUNTIME = File.expand_path("../../runtime/contracts.rb", __dir__)
+
+class TestExtract < Minitest::Test
+  def with_files(files)
+    Dir.mktmpdir do |dir|
+      files.each do |name, text|
+        path = File.join(dir, name)
+        FileUtils.mkdir_p(File.dirname(path))
+        File.write(path, text)
+      end
+      yield dir
+    end
+  end
+
+  def extract(files, entry = "main.rb")
+    with_files(files) { |dir| ContractExtract.extract(File.join(dir, entry)).to_h }
+  end
+
+  POWER = <<~RUBY
+    require "sorbet-runtime"
+    require_relative "contracts"
+    class Power
+      extend T::Sig
+      extend Contracts
+
+      sig { params(b: Integer, n: Integer).returns(Integer) }
+      pre { |_b, n| n >= 0 }
+      post { |b, n, r| r == b**n }
+      def self.power(b, n)
+        r = 1
+        n.times do
+          invariant { r.is_a?(Integer) }
+          r *= b
+        end
+        r
+      end
+
+      def helper; end
+    end
+    puts Power.power(2, 3)
+  RUBY
+
+  def test_a_contract_and_its_programs
+    r = extract("main.rb" => POWER, "contracts.rb" => File.read(RUNTIME))
+    assert_equal 1, r["contracts"].length
+    c = r["contracts"][0]
+    assert_equal %w[Power power singleton Integer], [c["owner"], c["method"], c["kind"], c["returns"]]
+    assert_equal %w[b n], c["params"]
+    assert_equal %w[Int Int], c["types"]
+    assert_equal "n >= 0", c["pre_source"]
+    assert_equal "r == b**n", c["post_source"]
+    assert_equal [{ "line" => 13, "source" => "r.is_a?(Integer)" }], c["invariants"]
+    s0, s1 = ContractExtract::SENTINELS
+    assert c["pre_program"].end_with?("_b = #{s0}\nn = #{s1}\n(n >= 0\n)\n")
+    assert_includes c["post_program"], "contract_result__ = Power.power(#{s0}, #{s1})"
+    assert_includes c["post_program"], "(contract_result__.is_a?(Integer)) && (r == b**n\n)"
+    assert_equal [{ "file" => r["files"][0], "line" => 21, "source" => "puts Power.power(2, 3)" }], r["dropped"]
+  end
+
+  def test_annotations_are_removed_from_the_definitions
+    d = extract("main.rb" => POWER, "contracts.rb" => File.read(RUNTIME))["definitions"]
+    %w[sig pre post invariant extend sorbet-runtime Contracts puts].each { |w| refute_includes d, w }
+    assert_includes d, "def self.power(b, n)"
+    assert_match(/n\.times do\s+r \*= b/, d)
+  end
+
+  def test_the_definitions_run_under_cruby
+    r = extract("main.rb" => POWER, "contracts.rb" => File.read(RUNTIME))
+    c = r["contracts"][0]
+    s0, s1 = ContractExtract::SENTINELS
+    program = c["post_program"].sub(s0.to_s, "3").gsub(s1.to_s, "4").gsub(s0.to_s, "3")
+    assert_equal true, TOPLEVEL_BINDING.eval(program)
+  end
+
+  def test_require_relative_loads_once_and_follows_cycles
+    files = {
+      "main.rb" => "require_relative \"lib/a\"\nrequire_relative \"lib/b\"\n",
+      "lib/a.rb" => "require_relative \"b\"\nclass A; end\n",
+      "lib/b.rb" => "require_relative \"./a.rb\"\nclass B; end\n"
+    }
+    r = extract(files)
+    assert_equal(%w[main.rb a.rb b.rb], r["files"].map { |f| File.basename(f) })
+    assert_equal "class B; end\nclass A; end", r["definitions"]
+  end
+
+  def test_a_required_file_may_only_define
+    files = { "main.rb" => "require_relative \"lib\"\n", "lib.rb" => "class A; end\nputs 1\n" }
+    e = assert_raises(ContractExtract::Unsupported) { extract(files) }
+    assert_match(/may only define things/, e.message)
+  end
+
+  def test_computed_and_missing_require_relative_are_declined
+    assert_raises(ContractExtract::Unsupported) { extract("main.rb" => "require_relative \"x\" + \"y\"\n") }
+    e = assert_raises(ContractExtract::Unsupported) { extract("main.rb" => "require_relative \"nowhere\"\n") }
+    assert_match(/cannot find/, e.message)
+  end
+
+  def test_a_program_that_does_not_parse
+    e = assert_raises(ContractExtract::Unsupported) { extract("main.rb" => "class\n") }
+    assert_match(/does not parse/, e.message)
+  end
+
+  def test_a_sentinel_in_the_source_is_refused
+    e = assert_raises(ContractExtract::Unsupported) do
+      extract("main.rb" => "X = #{ContractExtract::SENTINELS[3]}\n")
+    end
+    assert_match(/reserves/, e.message)
+  end
+
+  def contract_in(body, sig: "sig { params(x: Integer).returns(Integer) }", kind: "class")
+    <<~RUBY
+      #{kind} K
+        #{sig}
+        #{body}
+      end
+    RUBY
+  end
+
+  def declined(src)
+    r = extract("main.rb" => src)
+    assert_empty r["contracts"]
+    r["declined"].map { |d| d["reason"] }.join("\n")
+  end
+
+  def test_declines
+    {
+      "needs a `sig`" => contract_in("pre { |x| x > 0 }\n  def self.f(x) = x", sig: ""),
+      "only Integer arguments" => contract_in("pre { |x| true }\n  def self.f(x) = x",
+                                              sig: "sig { params(x: String).returns(Integer) }"),
+      "return type String" => contract_in("pre { |x| true }\n  def self.f(x) = x",
+                                          sig: "sig { params(x: Integer).returns(String) }"),
+      "sig's parameters" => contract_in("pre { |x| true }\n  def self.f(y) = y"),
+      "required positional" => contract_in("pre { |x| true }\n  def self.f(x = 1) = x"),
+      "takes 2 parameters, expected 1" => contract_in("pre { |x, y| true }\n  def self.f(x) = x"),
+      "reads @v" => contract_in("pre { |x| @v }\n  def self.f(x) = x"),
+      "mentions self" => contract_in("pre { |x| self }\n  def self.f(x) = x"),
+      "with no receiver" => contract_in("pre { |x| g(x) }\n  def self.f(x) = x"),
+      "uses `return`" => contract_in("pre { |x| return true }\n  def self.f(x) = x"),
+      "no receiver to call it on" => contract_in("pre { |x| true }\n  def f(x) = x", kind: "module"),
+      "plain parameters" => contract_in("pre { |x, *y| true }\n  def self.f(x) = x"),
+      "the pre block is empty" => contract_in("pre { |x| }\n  def self.f(x) = x"),
+      "cannot read the sig" => contract_in("pre { |x| true }\n  def self.f(x) = x", sig: "sig { 1; 2 }")
+    }.each do |reason, src|
+      assert_includes declined(src), reason, src
+    end
+  end
+
+  def test_two_pre_blocks_are_refused
+    e = assert_raises(ContractExtract::Unsupported) do
+      extract("main.rb" => contract_in("pre { |x| true }\n  pre { |x| true }\n  def self.f(x) = x"))
+    end
+    assert_match(/two `pre` blocks/, e.message)
+  end
+
+  def test_instance_method_void_and_missing_blocks
+    src = contract_in("post { |x, r| r.nil? }\n  def f(x); nil; end", sig: "sig { params(x: Integer).void }")
+    c = extract("main.rb" => src)["contracts"][0]
+    assert_equal "instance", c["kind"]
+    assert_equal "true", c["pre_source"]
+    assert_includes c["post_program"], "contract_result__ = K.new.f("
+    assert_includes c["post_program"], "\n(r.nil?\n)\n"
+  end
+
+  def test_warnings_for_calls_that_may_have_effects
+    c = extract("main.rb" => contract_in("post { |x, r| [x].push(r) }\n  def self.f(x) = x"))["contracts"][0]
+    assert_equal ["post: calls `push`, which may have side effects"], c["warnings"]
+  end
+
+  def test_nested_owner
+    src = "module A\n#{contract_in("pre { |x| true }\n  def self.f(x) = x")}end\n"
+    assert_equal "A::K", extract("main.rb" => src)["contracts"][0]["owner"]
+  end
+end
+
+class TestRuntime < Minitest::Test
+  def setup
+    require "sorbet-runtime"
+    require RUNTIME
+  end
+
+  def klass
+    Class.new do
+      extend Contracts
+
+      pre { |n| n >= 0 }
+      post { |n, r| r == n * 2 }
+      def double(n) = n + n
+
+      post { |_n, r| r.positive? }
+      def self.bad(n) = n
+
+      def loop_check(n)
+        invariant { n < 3 }
+      end
+    end
+  end
+
+  def test_contracts_are_checked_at_run_time
+    k = klass
+    assert_equal 4, k.new.double(2)
+    assert_raises(Contracts::PreconditionFailed) { k.new.double(-1) }
+    assert_equal 1, k.bad(1)
+    assert_raises(Contracts::PostconditionFailed) { k.bad(-1) }
+    assert_nil k.new.loop_check(1)
+    assert_raises(Contracts::InvariantFailed) { k.new.loop_check(5) }
+  end
+end

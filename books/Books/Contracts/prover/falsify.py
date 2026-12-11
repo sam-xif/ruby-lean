@@ -90,7 +90,9 @@ class Report:
     def summary(self) -> str:
         lines = [f"{self.tried} inputs tried, {self.accepted} accepted by the precondition"]
         for c in self.counterexamples[:5]:
-            lines.append(f"  counterexample: arguments {c['args']}: postcondition program ends {c['post']}")
+            lines.append(
+                f"  counterexample: arguments {c['args']}: postcondition program ends {c['post']}"
+            )
         for d in self.disagreements[:5]:
             lines.append(
                 f"  the model and CRuby disagree on the {d['program']} program for {d['args']}: "
@@ -123,7 +125,9 @@ def falsify(contract: dict, sentinels: list[int], limit: int = 40, jobs: int = 8
                 if m.startswith("U:"):
                     report.unsupported.append(m[2:])
                 elif c != m and not (c.startswith("E:") and m.startswith("E:")):
-                    report.disagreements.append({"args": r["args"], "program": kind, "cruby": c, "model": m})
+                    report.disagreements.append(
+                        {"args": r["args"], "program": kind, "cruby": c, "model": m}
+                    )
             if r["pre"][0] == "T" and not r["post"][0].startswith("?"):
                 report.accepted += 1
                 if r["post"][0] != "T":

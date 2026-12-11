@@ -120,7 +120,9 @@ def lean_term(program: str) -> str:
     """The program as a Lean term, as `bin/ruby-lean --lean-term` prints it."""
     p = _with_file(program, lambda path: run([RUBY_LEAN, "--lean-term", path]))
     if p.returncode != 0:
-        raise ContractError(f"the model cannot state this program: {(p.stderr or p.stdout).strip()}")
+        raise ContractError(
+            f"the model cannot state this program: {(p.stderr or p.stdout).strip()}"
+        )
     return p.stdout.rstrip("\n")
 
 
@@ -194,9 +196,17 @@ def header(contract: dict, sentinels: list[int]) -> Header:
     args = " ".join(params)
     concrete = " ".join(f"({s})" for s in used)
     owner = contract["owner"]
-    call = f"{owner}.{contract['method']}" if contract["kind"] == "singleton" else f"{owner}#{contract['method']}"
+    call = (
+        f"{owner}.{contract['method']}"
+        if contract["kind"] == "singleton"
+        else f"{owner}#{contract['method']}"
+    )
     sig = ", ".join(f"{p}: Integer" for p in contract["params"])
-    sig = f"params({sig}).returns({contract['returns']})" if sig else f"returns({contract['returns']})"
+    sig = (
+        f"params({sig}).returns({contract['returns']})"
+        if sig
+        else f"returns({contract['returns']})"
+    )
     forall = f"∀ {binder}, " if params else ""
     text = f"""import Books.Contracts.Contract
 
@@ -304,7 +314,11 @@ end {h.module}
 
 
 def forbidden(proof: str) -> list[str]:
-    return [w for w in FORBIDDEN if re.search(rf"(?<![A-Za-z0-9_.]){re.escape(w)}(?![A-Za-z0-9_'])", proof)]
+    return [
+        w
+        for w in FORBIDDEN
+        if re.search(rf"(?<![A-Za-z0-9_.]){re.escape(w)}(?![A-Za-z0-9_'])", proof)
+    ]
 
 
 @dataclass
@@ -331,7 +345,9 @@ def lean(file_text: str, timeout: int = 900) -> tuple[int, str]:
 
 
 def axiom_line(h: Header, output: str) -> str | None:
-    m = re.search(rf"'{re.escape(h.module)}\.contract_holds' depends on axioms: \[([^\]]*)\]", output)
+    m = re.search(
+        rf"'{re.escape(h.module)}\.contract_holds' depends on axioms: \[([^\]]*)\]", output
+    )
     if m is None:
         if f"'{h.module}.contract_holds' does not depend on any axioms" in output:
             return f"'{h.module}.contract_holds' does not depend on any axioms"

@@ -22,7 +22,6 @@
 # Anything that cannot be linked or stated faithfully is declined with a reason,
 # never approximated.
 require "prism"
-require "pathname"
 
 module ContractExtract
   # Integer literals that stand for the arguments. Each is far outside anything
@@ -50,12 +49,12 @@ module ContractExtract
 
   # One contract, as the prover needs it.
   Contract = Struct.new(
-    :id, :owner, :method, :kind, :file, :line, :params, :types, :returns,
+    :id, :owner, :method_name, :kind, :file, :line, :params, :types, :returns,
     :pre_source, :post_source, :invariants, :pre_program, :post_program, :warnings,
     keyword_init: true
   ) do
     def to_h
-      super.transform_keys(&:to_s)
+      super.transform_keys { |k| k == :method_name ? "method" : k.to_s }
     end
   end
 
@@ -64,7 +63,8 @@ module ContractExtract
     def to_h
       {
         "entry" => entry, "files" => files, "dropped" => dropped,
-        "contracts" => contracts.map(&:to_h), "declined" => declined, "definitions" => definitions
+        "contracts" => contracts.map(&:to_h), "declined" => declined, "definitions" => definitions,
+        "sentinels" => SENTINELS.map(&:to_s)
       }
     end
   end
@@ -211,9 +211,7 @@ module ContractExtract
 
     def parse(path)
       result = Prism.parse_file(path)
-      unless result.success?
-        raise Unsupported, "#{path}: does not parse: #{result.errors.map(&:message).join('; ')}"
-      end
+      raise Unsupported, "#{path}: does not parse: #{result.errors.map(&:message).join("; ")}" unless result.success?
 
       result.value
     end
@@ -263,7 +261,10 @@ module ContractExtract
 
       target = File.expand_path(args[0].unescaped, File.dirname(path))
       target += ".rb" unless target.end_with?(".rb")
-      raise Unsupported, "#{rel(path)}:#{stmt.location.start_line}: require_relative cannot find #{target}" unless File.file?(target)
+      unless File.file?(target)
+        raise Unsupported,
+              "#{rel(path)}:#{stmt.location.start_line}: require_relative cannot find #{target}"
+      end
 
       target = File.realpath(target)
       # CRuby loads a file once; a second require_relative (or a cycle) is a no-op.
@@ -310,7 +311,10 @@ module ContractExtract
         pending.merge(sig: stmt)
       elsif ContractExtract.block_call?(stmt, :pre, :post)
         key = stmt.name
-        raise Unsupported, "#{rel(path)}:#{stmt.location.start_line}: two `#{key}` blocks for one method" if pending[key]
+        if pending[key]
+          raise Unsupported,
+                "#{rel(path)}:#{stmt.location.start_line}: two `#{key}` blocks for one method"
+        end
 
         pending.merge(key => stmt)
       elsif stmt.is_a?(Prism::DefNode)
@@ -355,7 +359,7 @@ module ContractExtract
       args = SENTINELS.first(params.length)
 
       Contract.new(
-        id: index, owner: c[:owner], method: c[:name], kind: defn.receiver ? "singleton" : "instance",
+        id: index, owner: c[:owner], method_name: c[:name], kind: defn.receiver ? "singleton" : "instance",
         file: c[:file], line: c[:line], params: params, types: types, returns: returns,
         pre_source: pre_body, post_source: post_body, invariants: invariants(defn),
         pre_program: pre_program(definitions, pre_names, args, pre_body),
@@ -370,7 +374,9 @@ module ContractExtract
 
       extra = p.optionals.any? || p.rest || p.posts.any? || p.keywords.any? || p.keyword_rest || p.block
       raise Unsupported, "#{where}: only required positional parameters are supported" if extra
-      raise Unsupported, "#{where}: destructuring parameters are not supported" unless p.requireds.all?(Prism::RequiredParameterNode)
+      unless p.requireds.all?(Prism::RequiredParameterNode)
+        raise Unsupported, "#{where}: destructuring parameters are not supported"
+      end
 
       p.requireds.map { |r| r.name.to_s }
     end
@@ -389,7 +395,8 @@ module ContractExtract
 
       types = params.map do |name|
         ARG_TYPES.fetch(named[name]) do
-          raise Unsupported, "#{where}: argument `#{name}` has type #{named[name]}; only Integer arguments are supported"
+          raise Unsupported,
+                "#{where}: argument `#{name}` has type #{named[name]}; only Integer arguments are supported"
         end
       end
       [types, returns]
@@ -406,7 +413,10 @@ module ContractExtract
         end
       named = {}
       if (params = call.receiver)
-        raise Unsupported, "#{where}: cannot read the sig" unless params.is_a?(Prism::CallNode) && params.name == :params
+        unless params.is_a?(Prism::CallNode) && params.name == :params
+          raise Unsupported,
+                "#{where}: cannot read the sig"
+        end
 
         hash = params.arguments&.arguments&.first
         (hash&.elements || []).each do |assoc|
@@ -422,7 +432,9 @@ module ContractExtract
 
     def receiver_for(c, defn, where)
       if defn.receiver
-        raise Unsupported, "#{where}: only `def self.` singleton methods are supported" unless defn.receiver.is_a?(Prism::SelfNode)
+        unless defn.receiver.is_a?(Prism::SelfNode)
+          raise Unsupported, "#{where}: only `def self.` singleton methods are supported"
+        end
 
         c[:owner]
       else
@@ -444,7 +456,10 @@ module ContractExtract
       if params && (params.optionals.any? || params.rest || params.keywords.any? || params.block)
         raise Unsupported, "#{where}: the #{kind} block may only take plain parameters"
       end
-      raise Unsupported, "#{where}: the #{kind} block takes #{names.length} parameters, expected #{arity}" unless names.length == arity
+      unless names.length == arity
+        raise Unsupported,
+              "#{where}: the #{kind} block takes #{names.length} parameters, expected #{arity}"
+      end
 
       body = block.body
       raise Unsupported, "#{where}: the #{kind} block is empty" if body.nil?
@@ -462,7 +477,7 @@ module ContractExtract
     end
 
     def post_program(definitions, receiver, name, args, names, body, returns)
-      call = "#{RESULT} = #{receiver}.#{name}(#{args.join(', ')})"
+      call = "#{RESULT} = #{receiver}.#{name}(#{args.join(", ")})"
       check = RETURN_CHECKS[returns]
       test = check ? "(#{format(check, r: RESULT)}) && (#{body}\n)" : "(#{body}\n)"
       [definitions, call, binds(names, args + [RESULT]), test].reject(&:empty?).join("\n") << "\n"

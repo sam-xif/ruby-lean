@@ -1,0 +1,494 @@
+"""The proof agent: Claude, with Lean, looking for a proof of one contract.
+
+The loop is the Messages API's tool loop, run here, because every tool needs
+this checkout and its Lean build. The agent is untrusted: it proposes Lean text,
+and only `lean.check` (the Lean kernel, the prover's own header and footer, and
+the axiom audit) decides whether a proof is accepted.
+
+Credentials come from the environment the way the Anthropic SDK finds them
+(`ANTHROPIC_API_KEY`, or a profile from `ant auth login`); nothing here reads or
+stores them.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+
+from . import lean
+from .paths import BOOKS, CONTRACTS, ROOT
+
+MODEL = "claude-opus-5-5"
+EFFORT = "high"
+MAX_TOKENS = 64000
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
+TOOL_OUTPUT_LIMIT = 8000
+
+READABLE = (".lean", ".md", ".rb")
+READ_ROOTS = ("books/Books", "ruby-lean/RubyCore", "docs")
+
+TOOLS = [
+    {
+        "name": "run_lean",
+        "description": (
+            "Elaborate Lean commands after the contract's header (inside its namespace, with "
+            "`pre`, `post` and `Statement` in scope) and return Lean's messages. Use it to look "
+            "around (`#kernel_steps 3000 (fun (x : Int) => start (post x))`, "
+            "`#kernel_whnf …`, `#eval Books.trace 300 (start (post 3))`) and to try lemmas. "
+            "Each call re-elaborates the header, so put several commands in one call. "
+            "Nothing from one call is kept for the next."
+        ),
+        "eager_input_streaming": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {"code": {"type": "string", "description": "Lean commands"}},
+            "required": ["code"],
+        },
+    },
+    {
+        "name": "check_proof",
+        "description": (
+            "Submit a complete proof: Lean text, placed after the header, that defines "
+            "`theorem proof : Statement`. The prover appends its own check "
+            "(`contract_holds : Statement := proof` and an axiom audit) and elaborates the file. "
+            "Returns `ACCEPTED` or Lean's messages. Only this accepts a proof."
+        ),
+        "eager_input_streaming": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "proof": {"type": "string", "description": "Lean text defining `proof`"}
+            },
+            "required": ["proof"],
+        },
+    },
+    {
+        "name": "read_file",
+        "description": (
+            "Read a file of the repository (under books/Books, ruby-lean/RubyCore or docs; "
+            ".lean, .md or .rb), with line numbers."
+        ),
+        "eager_input_streaming": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "Path relative to the repository root"},
+                "offset": {"type": "integer", "description": "First line, from 1"},
+                "limit": {"type": "integer", "description": "Number of lines"},
+            },
+            "required": ["path"],
+        },
+    },
+    {
+        "name": "search",
+        "description": (
+            "Search the repository's Lean and Ruby sources (under books/Books, ruby-lean/RubyCore "
+            "or docs) for a regular expression; returns matching lines with file and line number."
+        ),
+        "eager_input_streaming": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "pattern": {"type": "string", "description": "An extended regular expression"},
+                "path": {
+                    "type": "string",
+                    "description": "Directory or file to search, default books/Books",
+                },
+            },
+            "required": ["pattern"],
+        },
+    },
+]
+
+INSTRUCTIONS = """\
+You prove contracts on Ruby methods in Lean, against an executable model of Ruby
+(the `RubyCore` machine and its step function `stepFn`).
+
+## The task
+
+A contract is a `pre` and a `post` block on a method with a Sorbet `sig`. The
+prover has turned it into a Lean file whose header defines
+
+  * `pre a₁ … aₙ : Expr`  — the program that loads the method's definitions, binds
+    the precondition's parameters to the integer arguments, and evaluates it;
+  * `post a₁ … aₙ : Expr` — the program that loads the definitions, calls the method
+    on the arguments, binds the postcondition's parameters to the arguments and the
+    result, and evaluates `result.is_a?(<return type>) && (<postcondition>)`;
+  * `Statement : Prop := ∀ a₁ … aₙ, Accepts (pre a₁ … aₙ) → Accepts (post a₁ … aₙ)`.
+
+`Accepts p` means: `p`, started the way `rubycore` starts it (`start p`, on the
+booted core library), terminates normally with a truthy value. So the statement
+is total correctness: from any arguments the precondition accepts, the call
+terminates without raising and the postcondition holds.
+
+Your job is Lean text that defines `theorem proof : Statement`. Submit it with
+`check_proof`. The prover then appends `contract_holds : Statement := proof`
+and `#print axioms`, and accepts the proof only if Lean elaborates the file with
+no error and the axioms are among `propext`, `Classical.choice`, `Quot.sound`.
+The proof may not contain `sorry`, `admit`, `axiom`, `native_decide`,
+`implemented_by`, `extern`, `unsafe`, `#exit`, `debug.skipKernelTC`, or define
+syntax, macros or elaborators. You may define your own lemmas and definitions,
+but do not reuse the header's names (`pre`, `post`, `Statement`,
+`holds_of_statement`) or `contract_holds`.
+
+If the contract is false, do not try to prove it: say so, with the arguments
+that break it and why, and stop. The prover has already run both programs on
+sample inputs under CRuby and the model, and its findings are in the first
+message.
+
+## How proofs here work
+
+The Lean kernel can evaluate `stepFn` on a machine whose integer inputs are
+variables. So a straight-line stretch of execution is proved by asking it to
+run: `stepN k m = some m'` by `kernel_rfl`. It stops where the machine branches
+on a value it cannot decide (`a > b` for variables `a`, `b`).
+
+  1. `#kernel_steps K (fun (a b : Int) => start (post a b))` says how many
+     transitions run before the kernel gets stuck, and what it is stuck on.
+     `#kernel_whnf (fun (a b : Int) => (after k (start (post a b))).ctl)` shows
+     the value being tested; `....kont.head?` shows what will act on it.
+  2. At a test, state its value and continue from each outcome:
+       theorem s0 (a b : Int) :
+           stepN 43 (start (post a b)) =
+             some ((after 43 (start (post a b))).test (compare a b == .gt)) := by kernel_rfl
+     then run on from `(after 43 (start (post a b))).test true` and `.test false`.
+     The value must be definitionally equal to what the builtin computes; the
+     table in `Contract.lean` gives the builtins' forms. A value that is a local
+     variable computed earlier is the arithmetic that computed it (`a - b`).
+  3. At the end: `stepN k m = some (after k m)` by `kernel_rfl`,
+     `stepFn (after k m) = .done (outcome (after k m)).1 (outcome (after k m)).2`
+     by `kernel_rfl`, and `(outcome (after k m)).1 = .bool (…)` by `kernel_rfl`.
+     `Accepts.of_outcome` assembles a run with a truthy value.
+  4. In the proof, decide each test from the hypotheses: `cmp_gt`, `cmp_lt`,
+     `cmp_ne_lt`, `cmp_ne_gt`, `beq_int` turn the builtin forms into `decide`
+     propositions, then `simp`/`omega`. `stepN_test` replaces a test's value by
+     `true` or `false`; `stepN_add` chains segments.
+  5. The precondition: run `start (pre …)` the same way to its value `v` and
+     use `Accepts.iff_of_runs (Runs.of_outcome …)` to turn the hypothesis
+     `Accepts (pre …)` into `Truthy v`, then `truthy_bool` and the `cmp_*`
+     lemmas into arithmetic. If `pre` itself branches, a branch that ends falsy
+     contradicts the hypothesis (`Accepts.false_of_runs`).
+  6. A loop: the inductive-invariant method. Choose the loop head as a cut
+     point, write the machine there as a function of the loop variables (see
+     `loopHead` in `Books/FastPower/Fast/Proof.lean`: the frame that holds the
+     method's locals is updated with `set!`; `#eval Books.trace 400 (start (post 3))`
+     shows frame numbers and locals on a concrete run), prove one segment per
+     path between cut points, and conclude with `Preserved.returns` /
+     `Accepts.of_preserved` from `Contract.lean`, whose measure only has to
+     decrease (no exact step counts needed).
+
+Work in small checked steps: state a few segment theorems, run them with
+`run_lean`, and fix what fails, before writing the final assembly. Each Lean run
+takes tens of seconds; batch what you can. `abbrev` names for the machines keep
+statements short. `set_option maxRecDepth` and `maxHeartbeats` are already set.
+When `check_proof` answers `ACCEPTED` you are done.
+
+## Contract.lean (the library; already imported)
+
+```lean
+{contract}
+```
+
+## Books/Lib/Exec.lean and Books/Lib/Invariant.lean (also imported)
+
+```lean
+{exec}
+```
+
+```lean
+{invariant}
+```
+
+## A worked contract proof
+
+The contract of `Distance#between` (no precondition):
+
+```ruby
+sig {{ params(a: Integer, b: Integer).returns(Integer) }}
+post {{ |a, b, d| d >= 0 && (d == a - b || d == b - a) }}
+def between(a, b)
+  a > b ? a - b : b - a
+end
+```
+
+The accepted proof:
+
+```lean
+{between}
+```
+
+## A worked loop proof (not in contract form)
+
+`Books/FastPower/Fast/Proof.lean` proves a squaring loop correct with an
+inductive invariant; `Inductive`/`Advance` there are the exact-count version of
+`Preserved`/`Progress`.
+
+```lean
+{fast}
+```
+"""
+
+
+def _read(rel: str) -> str:
+    with open(os.path.join(ROOT, rel)) as fh:
+        return fh.read()
+
+
+def system_prompt() -> str:
+    """Stable across contracts and runs, so it is cached."""
+    return INSTRUCTIONS.format(
+        contract=_read("books/Books/Contracts/Contract.lean"),
+        exec=_read("books/Books/Lib/Exec.lean"),
+        invariant=_read("books/Books/Lib/Invariant.lean"),
+        between=_read("books/Books/Contracts/prover/examples/between_proof.lean"),
+        fast=_read("books/Books/FastPower/Fast/Proof.lean"),
+    )
+
+
+def first_message(h: lean.Header, sources: dict[str, str], findings: str, explored: str) -> str:
+    c = h.contract
+    hints = "\n".join(f"  line {i['line']}: invariant {{ {i['source']} }}" for i in c["invariants"])
+    files = "\n\n".join(f"### {path}\n\n```ruby\n{text}\n```" for path, text in sources.items())
+    return f"""Prove the contract of `{c["owner"]}{"." if c["kind"] == "singleton" else "#"}{c["method"]}`.
+
+## The Ruby source
+
+{files}
+
+Invariant hints the programmer wrote in the method (checked at run time under CRuby,
+not trusted):
+{hints or "  (none)"}
+
+## What testing found
+
+{findings}
+
+## The header of the Lean file
+
+```lean
+{h.text}
+```
+
+## First look
+
+{explored}
+"""
+
+
+@dataclass
+class Result:
+    proved: bool
+    proof: str | None = None
+    audit: str | None = None
+    turns: int = 0
+    reason: str = ""
+    transcript: list = field(default_factory=list)
+
+
+def _clip(text: str, limit: int = TOOL_OUTPUT_LIMIT) -> str:
+    if len(text) <= limit:
+        return text
+    head = text[: limit * 3 // 4]
+    tail = text[-limit // 4 :]
+    return f"{head}\n… ({len(text) - limit} characters omitted) …\n{tail}"
+
+
+def _inside(path: str) -> str | None:
+    """`path` resolved inside the readable part of the repository, or None."""
+    full = os.path.realpath(os.path.join(ROOT, path))
+    for r in READ_ROOTS:
+        base = os.path.realpath(os.path.join(ROOT, r))
+        if full == base or full.startswith(base + os.sep):
+            return full
+    return None
+
+
+def read_file(path: str, offset: int = 1, limit: int = 400) -> str:
+    full = _inside(path)
+    if full is None or not full.endswith(READABLE) or not os.path.isfile(full):
+        return f"cannot read {path}: only .lean, .md and .rb files under {', '.join(READ_ROOTS)}"
+    with open(full) as fh:
+        lines = fh.readlines()
+    start = max(offset, 1)
+    chunk = lines[start - 1 : start - 1 + max(limit, 1)]
+    body = "".join(f"{start + i:6}\t{line}" for i, line in enumerate(chunk))
+    return body + (f"\n({len(lines)} lines in all)" if start - 1 + len(chunk) < len(lines) else "")
+
+
+def search(pattern: str, path: str = "books/Books") -> str:
+    full = _inside(path)
+    if full is None:
+        return f"cannot search {path}: only under {', '.join(READ_ROOTS)}"
+    p = subprocess.run(
+        ["grep", "-rnE", "--include=*.lean", "--include=*.rb", "--include=*.md", "-e", pattern, full],
+        capture_output=True, text=True, timeout=60, check=False,
+    )  # fmt: skip
+    out = p.stdout.replace(ROOT + os.sep, "")
+    lines = out.splitlines()
+    if len(lines) > 80:
+        return "\n".join(lines[:80]) + f"\n… {len(lines) - 80} more matches"
+    return out or "no matches"
+
+
+def _valid(block) -> str | None:
+    """Why a tool call's input does not fit its schema, or None."""
+    spec = next((t for t in TOOLS if t["name"] == block.name), None)
+    if spec is None:
+        return f"unknown tool {block.name}"
+    data = block.input
+    if not isinstance(data, dict):
+        return "the input is not an object"
+    for key in spec["input_schema"]["required"]:
+        if key not in data:
+            return f"missing {key}"
+    for key, prop in spec["input_schema"]["properties"].items():
+        if key in data and prop["type"] == "string" and not isinstance(data[key], str):
+            return f"{key} must be a string"
+        if key in data and prop["type"] == "integer" and not isinstance(data[key], int):
+            return f"{key} must be an integer"
+    return None
+
+
+class Prover:
+    """One agent run on one contract."""
+
+    def __init__(self, h: lean.Header, client=None, model: str = MODEL, effort: str = EFFORT,
+                 max_turns: int = 60, log=None):  # fmt: skip
+        self.h = h
+        self.model = model
+        self.effort = effort
+        self.max_turns = max_turns
+        self.log = log or (lambda msg: print(msg, file=sys.stderr, flush=True))
+        self.client = client or _client()
+        self.accepted: tuple[str, str] | None = None
+
+    def tool(self, block) -> tuple[str, bool]:
+        """Run one tool call; the text to send back and whether it is an error."""
+        problem = _valid(block)
+        if problem:
+            return json.dumps({"INVALID_INPUT": problem, "received": str(block.input)[:2000]}), True
+        args = block.input
+        if block.name == "run_lean":
+            self.log(f"    run_lean ({len(args['code'])} chars)")
+            return _clip(lean.explore(self.h, args["code"])), False
+        if block.name == "check_proof":
+            self.log(f"    check_proof ({len(args['proof'])} chars)")
+            outcome = lean.check(self.h, args["proof"])
+            if outcome.ok:
+                self.accepted = (args["proof"], outcome.audit)
+                return "ACCEPTED", False
+            return _clip(outcome.messages), True
+        if block.name == "read_file":
+            return read_file(args["path"], args.get("offset", 1), args.get("limit", 400)), False
+        if block.name == "search":
+            return search(args["pattern"], args.get("path", "books/Books")), False
+        return f"unknown tool {block.name}", True
+
+    def request(self, messages):
+        with self.client.beta.messages.stream(
+            model=self.model,
+            max_tokens=MAX_TOKENS,
+            thinking={"type": "adaptive"},
+            output_config={"effort": self.effort},
+            system=[
+                {"type": "text", "text": system_prompt(), "cache_control": {"type": "ephemeral"}}
+            ],
+            cache_control={"type": "ephemeral"},
+            tools=TOOLS,
+            messages=messages,
+            betas=[FALLBACK_BETA],
+            extra_body={"fallbacks": "default"},
+        ) as stream:
+            return stream.get_final_message()
+
+    def run(self, opening: str) -> Result:
+        messages: list = [{"role": "user", "content": opening}]
+        nudged = 0
+        for turn in range(1, self.max_turns + 1):
+            started = time.time()
+            try:
+                msg = self.request(messages)
+            except ValueError as e:  # a tool input the stream could not parse at all
+                self.log(f"  turn {turn}: unparseable tool input ({e}); asking again")
+                continue
+            messages.append({"role": "assistant", "content": msg.content})
+            usage = msg.usage
+            self.log(
+                f"  turn {turn} ({time.time() - started:.0f}s, {usage.input_tokens} in "
+                f"+ {getattr(usage, 'cache_read_input_tokens', 0) or 0} cached, {usage.output_tokens} out): "
+                f"{msg.stop_reason}"
+            )
+            if msg.stop_reason == "refusal":
+                return Result(
+                    False, turns=turn, reason="the model declined the request", transcript=messages
+                )
+            uses = [b for b in msg.content if b.type == "tool_use"]
+            if msg.stop_reason == "max_tokens":
+                results = [
+                    {"type": "tool_result", "tool_use_id": b.id, "is_error": True,
+                     "content": "the response hit max_tokens before this call was complete; send it again, shorter"}
+                    for b in uses
+                ]  # fmt: skip
+                messages.append({"role": "user", "content": results or "Continue."})
+                continue
+            if not uses:
+                text = "".join(b.text for b in msg.content if b.type == "text")
+                if nudged >= 1 or re.search(
+                    r"\b(false|counterexample|does not hold)\b", text, re.IGNORECASE
+                ):
+                    return Result(
+                        False, turns=turn, reason=text.strip()[-2000:], transcript=messages
+                    )
+                nudged += 1
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": "Continue: use the tools, and submit with check_proof.",
+                    }
+                )
+                continue
+            results = []
+            for b in uses:
+                out, err = self.tool(b)
+                results.append(
+                    {"type": "tool_result", "tool_use_id": b.id, "content": out, "is_error": err}
+                )
+            messages.append({"role": "user", "content": results})
+            if self.accepted:
+                proof, audit = self.accepted
+                return Result(True, proof=proof, audit=audit, turns=turn, transcript=messages)
+        return Result(
+            False,
+            turns=self.max_turns,
+            reason="no proof within the turn limit",
+            transcript=messages,
+        )
+
+
+def _client():
+    try:
+        import anthropic
+    except ImportError:
+        sys.exit("prove-contracts: the agent needs the Anthropic Python SDK: pip install anthropic")
+    return anthropic.Anthropic()
+
+
+def transcript_json(messages: list) -> str:
+    def plain(x):
+        if hasattr(x, "model_dump"):
+            return x.model_dump(mode="json", exclude_none=True)
+        if isinstance(x, list):
+            return [plain(i) for i in x]
+        if isinstance(x, dict):
+            return {k: plain(v) for k, v in x.items()}
+        return x
+
+    return json.dumps(plain(messages), indent=1)
+
+
+__all__ = ["BOOKS", "CONTRACTS", "Prover", "Result", "first_message", "system_prompt"]

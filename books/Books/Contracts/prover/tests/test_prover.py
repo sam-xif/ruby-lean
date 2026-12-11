@@ -1,0 +1,438 @@
+"""Unit tests for the prover. None of them calls the Anthropic API or Lean.
+
+python3 -m pytest books/Books/Contracts/prover/tests
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from types import SimpleNamespace as NS
+from unittest import mock
+
+import pytest
+from prover import agent, cli, falsify, lean
+
+S = [7000000000000000000000000001 + i * 1000000 for i in range(16)]
+AUDIT = (
+    "'Books.Contracts.Proved.ArithSumTo.contract_holds' depends on axioms: [propext, Quot.sound]"
+)
+
+
+def contract(**kw) -> dict:
+    c = {
+        "owner": "Arith", "method": "sum_to", "kind": "singleton", "file": "/x/sum.rb", "line": 3,
+        "params": ["n"], "types": ["Int"], "returns": "Integer",
+        "pre_source": "n >= 0", "post_source": "2 * t == n * (n + 1)", "invariants": [],
+        "pre_program": f"n = {S[0]}\n(n >= 0\n)\n",
+        "post_program": f"r = Arith.sum_to({S[0]})\nn = {S[0]}\n(r)\n", "warnings": [],
+    }  # fmt: skip
+    c.update(kw)
+    return c
+
+
+def term(n: int) -> str:
+    return f"RubyCore.Expr.seq [RubyCore.Expr.int {n}, RubyCore.Expr.int 3]"
+
+
+@pytest.fixture
+def h() -> lean.Header:
+    return lean.Header("ArithSumTo", ["n"], S[:1], "HEADER", contract())
+
+
+# ── names and text ───────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("ruby", "lean_name"), [("x", "x"), ("_x", "x"), ("fun", "a_fun"), ("_", "arg"), ("x?", "x_")]
+)
+def test_lean_ident(ruby, lean_name):
+    assert lean.lean_ident(ruby) == lean_name
+
+
+def test_names():
+    assert lean.camel("Arith::sum_to?") == "ArithSumTo"
+    assert lean.contract_name(contract()) == "ArithSumTo"
+    assert lean.module_name("X") == "Books.Contracts.Proved.X"
+    assert lean.lean_string('a"b\\c\n\t\x01') == '"a\\"b\\\\c\\n\\t\\x01"'
+    assert lean.ruby_comment("a\n\n  \nb -/") == "a\nb - /"
+
+
+def test_projections():
+    assert lean._projections(1) == ["a"]
+    assert lean._projections(3) == ["a.1", "a.2.1", "a.2.2"]
+    assert lean._tuple_type(0) == "Unit"
+    assert lean._tuple_type(2) == "Int × Int"
+    assert lean._apply_proj("pre", 0) == "pre"
+    assert lean._projs(2) == " a.1 a.2"
+
+
+def test_abstract():
+    assert lean.abstract(term(S[0]), [S[0]], ["n"]) == term(0).replace("int 0", "int n")
+    with pytest.raises(lean.ContractError, match="does not occur"):
+        lean.abstract(term(5), [S[0]], ["n"])
+    with pytest.raises(lean.ContractError, match="survived"):
+        lean.abstract(f'{term(S[0])} RubyCore.Expr.int {S[1]} "{S[1]}"', S[:2], ["n", "m"])
+
+
+# ── the statement ────────────────────────────────────────────────────────────
+
+
+def header(c, term_text=None):
+    with (
+        mock.patch.object(lean, "lean_term", return_value=term_text or term(S[0])),
+        mock.patch.object(lean, "export_json", return_value='{"v":1}'),
+    ):
+        return lean.header(c, S)
+
+
+def test_header():
+    hd = header(contract())
+    assert hd.name == "ArithSumTo"
+    assert hd.binder == "(n : Int)"
+    assert hd.apply("post") == "post n"
+    assert "def Statement : Prop :=\n  ∀ (n : Int), Accepts (pre n) → Accepts (post n)" in hd.text
+    assert f'#guard exports "{{\\"v\\":1}}" (pre ({S[0]}))' in hd.text
+    assert "fun a => h a" in hd.text
+
+
+def test_header_without_arguments():
+    c = contract(params=[], types=[], pre_program="(true)\n", post_program="(true)\n")
+    hd = header(c, "RubyCore.Expr.nil")
+    assert "def Statement : Prop :=\n  Accepts (pre) → Accepts (post)" in hd.text
+    assert "returns(Integer)" in hd.text
+    assert hd.binder == ""
+
+
+def test_header_with_clashing_names():
+    with pytest.raises(lean.ContractError, match="same Lean name"):
+        header(contract(params=["x", "_x"], types=["Int", "Int"]))
+
+
+def test_lean_term_and_export():
+    ok = NS(returncode=0, stdout="TERM\n", stderr="")
+    bad = NS(returncode=3, stdout="", stderr="no")
+    with mock.patch.object(lean, "run", return_value=ok):
+        assert lean.lean_term("1") == "TERM"
+        assert lean.export_json("1") == "TERM\n"
+    with mock.patch.object(lean, "run", return_value=bad):
+        with pytest.raises(lean.ContractError, match="cannot state"):
+            lean.lean_term("1")
+        with pytest.raises(lean.ContractError, match="declines"):
+            lean.export_json("1")
+
+
+# ── the check ────────────────────────────────────────────────────────────────
+
+
+def test_forbidden_text(h):
+    assert lean.forbidden("theorem proof : Statement := by sorry") == ["sorry"]
+    assert lean.forbidden("-- admits\nnative_decide") == ["native_decide"]
+    assert lean.forbidden("Classical.choice") == []
+    o = lean.check(h, "axiom x : False")
+    assert not o.ok
+    assert "axiom" in o.messages
+
+
+def test_check_accepts(h):
+    with mock.patch.object(lean, "lean", return_value=(0, AUDIT)) as run:
+        o = lean.check(h, "theorem proof : Statement := x")
+    assert o.ok
+    assert o.audit == AUDIT
+    text = run.call_args[0][0]
+    assert text.startswith("HEADER\n/-! ## The proof -/")
+    assert "theorem _root_.Books.Contracts.Proved.ArithSumTo.contract_holds" in text
+
+
+@pytest.mark.parametrize(
+    ("ret", "why"),
+    [
+        ((1, "Proof.lean:3:4: error: nope"), "error"),
+        ((0, "Proof.lean:3:4: error: nope"), "error"),
+        ((0, "declaration uses 'sorry'\n" + AUDIT), "sorry"),
+        ((0, ""), "did not run"),
+        ((0, AUDIT.replace("Quot.sound", "Foo.bar")), "non-standard"),
+    ],
+)
+def test_check_rejects(h, ret, why):
+    with mock.patch.object(lean, "lean", return_value=ret):
+        o = lean.check(h, "theorem proof : Statement := x")
+    assert not o.ok
+    assert why in o.messages
+
+
+def test_check_without_axioms(h):
+    line = "'Books.Contracts.Proved.ArithSumTo.contract_holds' does not depend on any axioms"
+    with mock.patch.object(lean, "lean", return_value=(0, line)):
+        assert lean.check(h, "theorem proof : Statement := x").ok
+
+
+def test_final_file(h):
+    text = lean.final_file(h, "theorem proof : Statement := x\n\n", AUDIT)
+    assert f"/-- info: {AUDIT} -/\n#guard_msgs in\n#print axioms" in text
+    assert cli.saved_proof_text(text) == "theorem proof : Statement := x\n"
+    assert cli.saved_proof_text("no markers") is None
+
+
+def test_explore(h):
+    assert "refused" in lean.explore(h, "axiom x : False")
+    with mock.patch.object(lean, "lean", return_value=(0, "")) as run:
+        assert "no messages" in lean.explore(h, "#check 1")
+    assert "end Books.Contracts.Proved.ArithSumTo" in run.call_args[0][0]
+
+
+def test_lean_runs_in_the_books_package():
+    with mock.patch.object(
+        lean, "run", return_value=NS(returncode=0, stdout="x", stderr="")
+    ) as run:
+        assert lean.lean("text") == (0, "x")
+    cmd = run.call_args[0][0]
+    assert cmd[:3] == ["lake", "env", "lean"]
+    assert not os.path.exists(cmd[3])
+    with mock.patch.object(lean, "run", side_effect=subprocess.TimeoutExpired("x", 1)):
+        assert lean.lean("text", timeout=1)[0] == 124
+
+
+# ── testing before proving ───────────────────────────────────────────────────
+
+
+def test_inputs():
+    assert falsify.inputs(0, 10) == [()]
+    assert len(falsify.inputs(1, 100)) == len(falsify.POOL)
+    two = falsify.inputs(2, 20)
+    assert len(two) == 20
+    assert two[:9] == [(a, b) for a in (0, 1, -1) for b in (0, 1, -1)]
+    assert two == falsify.inputs(2, 20)
+    assert falsify.instantiate(f"{S[0]} + {S[1]}", S, (4, -2)) == "4 + -2"
+
+
+def run_with(cruby, model):
+    with (
+        mock.patch.object(falsify, "cruby", side_effect=cruby),
+        mock.patch.object(falsify, "model", side_effect=model),
+    ):
+        return falsify.falsify(contract(), S, limit=5, jobs=1)
+
+
+def accepts_pre(program):
+    return "T" if "(n >= 0" in program else "F"
+
+
+def test_counterexample():
+    r = run_with(accepts_pre, accepts_pre)
+    assert (r.tried, r.accepted, len(r.counterexamples)) == (5, 5, 5)
+    assert "counterexample: arguments [0]" in r.summary()
+
+
+def test_disagreement_and_unsupported():
+    r = run_with(lambda p: "T", lambda p: "F" if "(n >= 0" in p else "U:no Foo")
+    assert len(r.disagreements) == 5
+    assert r.unsupported == ["no Foo"] * 5
+    assert "disagree" in r.summary()
+    assert "does not support: no Foo" in r.summary()
+
+
+def test_timeouts_and_shared_exceptions_are_not_findings():
+    r = run_with(lambda p: "T" if "(n >= 0" in p else "?:timeout", lambda p: "?:timeout")
+    assert (r.accepted, r.counterexamples, r.disagreements) == (0, [], [])
+    r = run_with(lambda p: "E:ZeroDivisionError", lambda p: "E:ZeroDivisionError")
+    assert (r.accepted, r.disagreements) == (0, [])
+
+
+@pytest.mark.parametrize(
+    ("out", "want"),
+    [
+        ('{"result_repr": "nil", "exception": null}', "F"),
+        ('{"result_repr": "3", "exception": null}', "T"),
+        ('{"result_repr": "3", "exception": "ZeroDivisionError: divided"}', "E:ZeroDivisionError"),
+        ('{"timed_out": true}', "E:timeout"),
+        ("garbage", "E:status 0"),
+    ],
+)
+def test_model_outcomes(out, want):
+    with mock.patch.object(falsify, "run", return_value=NS(returncode=0, stdout=out, stderr="")):
+        assert falsify.model("x") == want
+
+
+def test_engine_edges():
+    with mock.patch.object(
+        falsify, "run", return_value=NS(returncode=3, stdout="", stderr="a\nno x")
+    ):
+        assert falsify.model("x") == "U:no x"
+    with mock.patch.object(falsify, "run", return_value=NS(returncode=0, stdout="F", stderr="")):
+        assert falsify.cruby("x") == "F"
+    with mock.patch.object(falsify, "run", side_effect=subprocess.TimeoutExpired("x", 1)):
+        assert falsify.cruby("x") == "?:timeout"
+        assert falsify.model("x") == "?:timeout"
+
+
+# ── the agent loop ───────────────────────────────────────────────────────────
+
+
+def block(kind, **kw):
+    return NS(type=kind, **kw)
+
+
+def message(*content, stop="tool_use"):
+    usage = NS(input_tokens=10, output_tokens=5, cache_read_input_tokens=0)
+    return NS(content=list(content), stop_reason=stop, usage=usage)
+
+
+class FakeClient:
+    """Answers each request with the next scripted message, and keeps the requests."""
+
+    def __init__(self, script):
+        self.script = list(script)
+        self.requests = []
+        self.beta = NS(messages=NS(stream=self.stream))
+
+    def stream(self, **kw):
+        self.requests.append({**kw, "messages": list(kw["messages"])})
+        item = self.script.pop(0)
+
+        class Stream:
+            def __enter__(self):
+                if isinstance(item, Exception):
+                    raise item
+                return NS(get_final_message=lambda: item)
+
+            def __exit__(self, *a):
+                return False
+
+        return Stream()
+
+
+def prover(h, script, **kw):
+    client = FakeClient(script)
+    return agent.Prover(h, client=client, log=lambda m: None, **kw), client
+
+
+def test_agent_explores_then_proves(h):
+    script = [
+        message(block("text", text="looking"), block("tool_use", id="1", name="run_lean", input={"code": "#check 1"})),
+        message(block("tool_use", id="2", name="check_proof", input={"proof": "bad"})),
+        message(block("tool_use", id="3", name="check_proof", input={"proof": "good"})),
+    ]  # fmt: skip
+    p, client = prover(h, script)
+    outcomes = {"bad": lean.Outcome(False, "error: x"), "good": lean.Outcome(True, "", "AUDIT")}
+    with (
+        mock.patch.object(lean, "explore", return_value="ok"),
+        mock.patch.object(lean, "check", side_effect=lambda h, proof: outcomes[proof]),
+    ):
+        r = p.run("go")
+    assert r.proved
+    assert (r.proof, r.audit, r.turns) == ("good", "AUDIT", 3)
+    req = client.requests[0]
+    assert req["model"] == "claude-opus-5-5"
+    assert req["thinking"] == {"type": "adaptive"}
+    assert req["output_config"] == {"effort": "high"}
+    assert req["extra_body"] == {"fallbacks": "default"}
+    assert agent.FALLBACK_BETA in req["betas"]
+    assert req["system"][0]["cache_control"] == {"type": "ephemeral"}
+    assert all(t["eager_input_streaming"] for t in req["tools"])
+    second = client.requests[2]["messages"][-1]["content"][0]
+    assert (second["is_error"], second["content"]) == (True, "error: x")
+
+
+def test_agent_refusal(h):
+    p, _ = prover(h, [message(block("text", text="no"), stop="refusal")])
+    r = p.run("go")
+    assert not r.proved
+    assert "declined" in r.reason
+
+
+def test_agent_says_false(h):
+    said = message(block("text", text="This contract is false: n = -1."), stop="end_turn")
+    p, _ = prover(h, [said])
+    r = p.run("go")
+    assert not r.proved
+    assert "false" in r.reason
+
+
+def test_agent_nudged_once_then_stops(h):
+    idle = message(block("text", text="thinking aloud"), stop="end_turn")
+    p, client = prover(h, [idle, idle])
+    assert p.run("go").turns == 2
+    assert "check_proof" in client.requests[1]["messages"][-1]["content"]
+
+
+def test_agent_truncation_invalid_input_and_turn_limit(h):
+    cut = message(
+        block("tool_use", id="1", name="check_proof", input={"proof": "x"}), stop="max_tokens"
+    )
+    bad = message(block("tool_use", id="2", name="check_proof", input={"oops": 1}))
+    p, client = prover(h, [cut, bad, ValueError("bad json")], max_turns=3)
+    r = p.run("go")
+    assert not r.proved
+    assert "turn limit" in r.reason
+    assert "max_tokens" in client.requests[1]["messages"][-1]["content"][0]["content"]
+    second = json.loads(client.requests[2]["messages"][-1]["content"][0]["content"])
+    assert second["INVALID_INPUT"] == "missing proof"
+
+
+@pytest.mark.parametrize(
+    ("name", "inp", "problem"),
+    [
+        ("read_file", {"path": "a"}, None),
+        ("nope", {}, "unknown tool nope"),
+        ("read_file", "x", "the input is not an object"),
+        ("read_file", {"path": 1}, "path must be a string"),
+        ("read_file", {"path": "a", "offset": "1"}, "offset must be an integer"),
+    ],
+)
+def test_tool_input_validation(name, inp, problem):
+    assert agent._valid(NS(name=name, input=inp)) == problem
+
+
+def test_read_and_search_stay_inside_the_repository(h):
+    assert "cannot read" in agent.read_file("../etc/passwd")
+    assert "cannot read" in agent.read_file("Makefile")
+    assert "cannot search" in agent.search("x", "/")
+    text = agent.read_file("books/Books/Contracts/Contract.lean", 1, 3)
+    assert text.startswith("     1\timport Books.Lib.Invariant")
+    assert "lines in all" in text
+    assert "Contract.lean" in agent.search("def Accepts", "books/Books/Contracts")
+    assert agent.search("zzz_no_such_text_zzz", "books/Books/Contracts/runtime") == "no matches"
+    p, _ = prover(h, [])
+    assert not p.tool(NS(name="read_file", input={"path": "books/Books/Contracts/Contract.lean"}))[
+        1
+    ]
+    assert not p.tool(NS(name="search", input={"pattern": "Accepts"}))[1]
+
+
+def test_clip():
+    assert agent._clip("abc", 10) == "abc"
+    assert "60 characters omitted" in agent._clip("x" * 100, 40)
+
+
+def test_prompts(h):
+    system = agent.system_prompt()
+    assert "theorem proof : Statement" in system
+    assert "def Accepts" in system
+    assert "loopHead" in system
+    first = agent.first_message(h, {"sum.rb": "def f; end"}, "3 inputs", "LOOK")
+    assert "Arith.sum_to" in first
+    assert "### sum.rb" in first
+    assert "(none)" in first
+    assert "HEADER" in first
+
+
+def test_transcript():
+    msgs = [{"role": "assistant", "content": [NS(model_dump=lambda **kw: {"type": "text"})]}]
+    assert json.loads(agent.transcript_json(msgs))[0]["content"] == [{"type": "text"}]
+
+
+# ── the command line ─────────────────────────────────────────────────────────
+
+
+def test_saved_proof(tmp_path):
+    path = tmp_path / "X.lean"
+    assert cli.saved_proof(str(path)) is None
+    path.write_text("no markers")
+    assert cli.saved_proof(str(path)) is None
+
+
+def test_rel():
+    assert cli.rel("/definitely/elsewhere/x") == "/definitely/elsewhere/x"
+    assert cli.rel(os.path.join(os.getcwd(), "a")) == "a"
