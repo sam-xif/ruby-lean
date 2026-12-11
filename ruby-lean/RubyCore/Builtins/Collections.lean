@@ -321,10 +321,9 @@ def runCollections (bid : String) (recv : Value) (args : List Value) (m : Machin
             let xs := xs.set! i (xs[i]!.1, v)
             .ok v { m with heap := h.set o { h.get o with payload := .hsh xs } }
           | none =>
-            match hashKey? m k with
+            match hashKey? h k with
             | none => .unsupported hashKeyDeclined
-            | some (k, m) =>
-              let h := m.heap
+            | some (k, h) =>
               .ok v { m with heap := h.set o { h.get o with payload := .hsh (xs.push (k, v)) } }
       | _ => .unsupported "[]="
     -- Arity is checked before the receiver's payload (CRuby's `[]=` is a C

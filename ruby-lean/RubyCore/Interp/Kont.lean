@@ -223,9 +223,9 @@ def applyKont (m : Machine) (v : Value) : StepResult :=
       if kwacc.any (fun p => p.1.identEq key) then
         startKwargs m recv implicit mname posArgs (kwAdd kwacc key v) rest pblk
       else
-        match Builtins.hashKey? m key with
+        match Builtins.hashKey? m.heap key with
         | none => .unsupported Builtins.hashKeyDeclined
-        | some (key, m) => startKwargs m recv implicit mname posArgs (kwAdd kwacc key v) rest pblk
+        | some (key, h) => startKwargs { m with heap := h } recv implicit mname posArgs (kwAdd kwacc key v) rest pblk
     | .kwSplatK rest kwacc recv implicit mname posArgs pblk =>
       match v with
       | .ref o =>
@@ -255,9 +255,9 @@ def applyKont (m : Machine) (v : Value) : StepResult :=
       match acc.findIdx? (fun (k', _) => valueEql m.heap k' key) with
       | some i => hashLitNext m (acc.set i (acc[i]!.1, v)) rest
       | none =>
-        match Builtins.hashKey? m key with
+        match Builtins.hashKey? m.heap key with
         | none => .unsupported Builtins.hashKeyDeclined
-        | some (key, m) => hashLitNext m (acc ++ [(key, v)]) rest
+        | some (key, h) => hashLitNext { m with heap := h } (acc ++ [(key, v)]) rest
     | .jumpValK kind =>
       match kind with
       | .retK => doReturn m v

@@ -29,19 +29,6 @@ theorem SemPairsA.context {Γ Γ' : Env} {ps : List (Checker.Expr × Checker.Exp
   | nil => exact .nil
   | cons hk hv _ ih => exact .cons (semSafeA_iff_context.mp hk) (semSafeA_iff_context.mp hv) ih
 
-private def hashNext (m : Machine) (acc : List (Value × Value))
-    (ps : List (RubyCore.Expr × RubyCore.Expr)) : StepResult :=
-  match ps with
-  | [] =>
-    let (v, m) := Builtins.allocHsh m acc.toArray
-    .next (Interp.withCtl m (.value v))
-  | (k, v) :: rest => .next (Interp.withKont m (.eval k) (.hshKeyK acc v rest))
-
-private def hashPut (h : Heap) (acc : List (Value × Value)) (k v : Value) :=
-  match acc.findIdx? (fun p => valueEql h p.1 k) with
-  | some i => acc.set i (acc[i]!.1, v)
-  | none => acc ++ [(k, v)]
-
 private def PairsDen (m : Machine) (σ τ : Ty) (acc : List (Value × Value)) : Prop :=
   ∀ p ∈ acc, denM σ m p.1 ∧ denM τ m p.2
 
@@ -51,30 +38,172 @@ private theorem PairsDen.framed {m n : Machine} {σ τ : Ty} {acc : List (Value 
   intro p hp
   exact ⟨hf.firstOrder σ hk _ (hd p hp).1, hf.firstOrder τ hv _ (hd p hp).2⟩
 
-private theorem hashPut_den {m : Machine} {σ τ : Ty} {acc : List (Value × Value)}
+/-- A repeated key keeps its pair's key and takes the new value. -/
+private theorem PairsDen.set {m : Machine} {σ τ : Ty} {acc : List (Value × Value)}
+    {i : Nat} {v : Value} (ha : PairsDen m σ τ acc) (hi : i < acc.length) (hv : denM τ m v) :
+    PairsDen m σ τ (acc.set i (acc[i]!.1, v)) := by
+  have hmem : acc[i]! ∈ acc := by
+    simpa only [getElem!_pos acc i hi] using List.getElem_mem hi
+  intro p hp
+  rcases List.mem_or_eq_of_mem_set hp with hp | hp
+  · exact ha p hp
+  · subst p; exact ⟨(ha _ hmem).1, hv⟩
+
+private theorem PairsDen.append {m : Machine} {σ τ : Ty} {acc : List (Value × Value)}
     {k v : Value} (ha : PairsDen m σ τ acc) (hk : denM σ m k) (hv : denM τ m v) :
-    PairsDen m σ τ (hashPut m.heap acc k v) := by
-  unfold hashPut
-  split
-  next i hi =>
-    have hlt := (List.findIdx?_eq_some_iff_findIdx_eq.mp hi).1
-    have hmem : acc[i]! ∈ acc := by
-      simpa only [getElem!_pos acc i hlt] using List.getElem_mem hlt
-    intro p hp
-    rcases List.mem_or_eq_of_mem_set hp with hp | hp
-    · exact ha p hp
-    · subst p; exact ⟨(ha _ hmem).1, hv⟩
-  next =>
-    intro p hp
-    rcases List.mem_append.mp hp with hp | hp
-    · exact ha p hp
-    · have hp := List.mem_singleton.mp hp
-      subst p; exact ⟨hk, hv⟩
+    PairsDen m σ τ (acc ++ [(k, v)]) := by
+  intro p hp
+  rcases List.mem_append.mp hp with hp | hp
+  · exact ha p hp
+  · have hp := List.mem_singleton.mp hp
+    subst p; exact ⟨hk, hv⟩
+
+/-- **A String Hash key's copy has every first-order type the key has.** The copy `hashKey?`
+stores and the key share their payload, class and (empty) instance variables, and neither
+has a singleton class, so every probe a first-order type makes reads the same answer. -/
+private theorem denM_strCopy {m : Machine} {a b : ObjId} {s : String}
+    (hpa : (m.heap.get a).payload = .str s) (hpb : (m.heap.get b).payload = .str s)
+    (hk : (m.heap.get a).klass = (m.heap.get b).klass)
+    (hea : (m.heap.get a).eigen = none) (heb : (m.heap.get b).eigen = none)
+    (hiv : (m.heap.get a).ivars = (m.heap.get b).ivars) (hb : b < m.heap.objs.size) :
+    ∀ σ : Ty, FirstOrder σ = true → denM σ m (.ref a) → denM σ m (.ref b) := by
+  have hcls : classOf m.heap (.ref a) = classOf m.heap (.ref b) := by
+    simp only [classOf, hea, heb, hk]
+  have hnc : ∀ n k, classNamed? m.heap n = some k → k ≠ a := by
+    intro n k hn hka
+    subst hka
+    unfold classNamed? at hn
+    split at hn
+    · split at hn
+      · rename_i hsome
+        cases hn
+        simp [Heap.classPayload?, hpa] at hsome
+      · cases hn
+    · cases hn
+  have hivar : ivarOf m.heap (.ref a) = ivarOf m.heap (.ref b) := by
+    funext x; simp only [ivarOf, hiv]
+  intro σ
+  induction σ with
+  | cls n =>
+    intro _ h
+    rw [denM] at h ⊢
+    simpa only [isAName, isA, hcls] using h
+  | clsOf n =>
+    intro _ h
+    rw [denM] at h
+    simp only [isClassRefNamed] at h
+    split at h
+    · rename_i k o hn hv
+      cases hv
+      exact absurd (beq_iff_eq.mp h) (hnc n k hn)
+    · cases h
+  | nilable τ ih =>
+    intro hf h
+    rw [denM] at h ⊢
+    rcases h with h | h
+    · simp [isNilV] at h
+    · exact Or.inr (ih (by simpa [FirstOrder] using hf) h)
+  | union σ τ ihσ ihτ =>
+    intro hf h
+    rw [denM] at h ⊢
+    simp only [FirstOrder, Bool.and_eq_true] at hf
+    rcases h with h | h
+    · exact Or.inl (ihσ hf.1 h)
+    · exact Or.inr (ihτ hf.2 h)
+  | arrayOf e _ =>
+    intro _ h
+    rw [denM] at h
+    obtain ⟨xs, hx, -⟩ := h
+    simp [arrElems?, hpa] at hx
+  | hashOf k w _ _ =>
+    intro _ h
+    rw [denM] at h
+    obtain ⟨es, hx, -⟩ := h
+    simp [hshEntries?, hpa] at hx
+  | inst n I _ =>
+    intro _ h
+    rw [denM] at h ⊢
+    obtain ⟨h1, h2⟩ := h
+    refine ⟨?_, hivar ▸ h2⟩
+    unfold isExactInst at h1 ⊢
+    cases hc : classNamed? m.heap n with
+    | none => simp [hc] at h1
+    | some k =>
+      simp only [hc, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h1 ⊢
+      exact ⟨⟨hb, by simp [heb]⟩, hk ▸ h1.2⟩
+  | sameAs _ τ ih =>
+    intro hf h
+    rw [denM] at h ⊢
+    exact ih (by simpa [FirstOrder] using hf) h
+  | _ =>
+    intro hf h
+    first
+    | (simp [FirstOrder] at hf; done)
+    | (rw [denM]; trivial)
+    | (rw [denM] at h; simp [isIntV, isBoolV, isNilV, isSymV, isFltV] at h)
+
+/-- **The key `hashKey?` stores** keeps the machine conforming and framed, moves nothing but
+the heap, and has every first-order type the inserted key has. -/
+private theorem hashKey?_ok {κ : Ctx} {I : Ty} {Γ : Env} {m : Machine} {h' : Heap} {σ : Ty}
+    {k k' : Value} (hm : StateOk κ Γ I m) (hf : FirstOrder σ = true) (hk : denM σ m k)
+    (h : Builtins.hashKey? m.heap k = some (k', h')) :
+    StateOk κ Γ I { m with heap := h' } ∧ Framed m { m with heap := h' } ∧
+      denM σ { m with heap := h' } k' := by
+  unfold Builtins.hashKey? at h
+  split at h
+  · rename_i o
+    dsimp only at h
+    split at h
+    · rename_i s hpay
+      split at h
+      · simp only [Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl⟩ := h
+        exact ⟨hm, .refl m, hk⟩
+      · split at h
+        · cases h
+        · rename_i hfz hev
+          simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, not_or, Bool.not_eq_true,
+            Decidable.not_not] at hfz
+          simp only [Bool.or_eq_true, Option.isSome_iff_ne_none, ne_eq, Bool.not_eq_true',
+            List.isEmpty_eq_false_iff, not_or, Decidable.not_not] at hev
+          simp only [Heap.alloc, Option.some.injEq, Prod.mk.injEq] at h
+          obtain ⟨rfl, rfl⟩ := h
+          let bin := (m.heap.get o).binary
+          let obj : Object :=
+            { klass := Boot.stringId, payload := .str s, frozen := true, binary := bin }
+          have he : Ext m { m with heap := pushHeap m.heap obj } :=
+            ext_push obj hm.sat hm.core.basicSelf (fun c => by simp [obj]) rfl rfl
+              (by simpa [obj] using hm.core.stringBasic)
+          refine ⟨StateOk_ext hm he
+              (stringPayloadOk_push hm.stringPayload (fun _ => ⟨s, rfl⟩))
+              (arrayPayloadOk_push hm.arrayPayload (by simp [obj]))
+              (hashPayloadOk_push hm.hashPayload (by simp [obj])) rfl,
+            Framed.of_ext he, ?_⟩
+          have ho : o < m.heap.objs.size := by
+            refine Nat.lt_of_not_le fun hge => ?_
+            rw [get_oob m.heap hge] at hpay
+            cases hpay
+          have hd := denM_ext he hk
+          refine denM_strCopy (m := { m with heap := pushHeap m.heap obj }) (s := s)
+            ?_ ?_ ?_ ?_ ?_ ?_ ?_ σ hf hd
+          · simpa only [pushHeap_get_lt m.heap obj ho] using hpay
+          · simp only [pushHeap_get_self, obj]
+          · simp only [pushHeap_get_lt m.heap obj ho, pushHeap_get_self, obj, hfz.2]
+          · simp only [pushHeap_get_lt m.heap obj ho, hev.1]
+          · simp only [pushHeap_get_self, obj]
+          · simp only [pushHeap_get_lt m.heap obj ho, pushHeap_get_self, obj, hev.2]
+          · simp
+    · simp only [Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      exact ⟨hm, .refl m, hk⟩
+  · simp only [Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact ⟨hm, .refl m, hk⟩
 
 private theorem hash_alloc {κ : Ctx} {I : Ty} {Γ : Env} {m : Machine} {σ τ : Ty}
     (hm : StateOk κ Γ I m) (hk : m.kont = [])
     (acc : List (Value × Value)) (hd : PairsDen m σ τ acc) :
-    StepSpec m Γ (.hashOf σ τ) (hashNext m acc []) κ I := by
+    StepSpec m Γ (.hashOf σ τ) (Interp.hashLitNext m acc []) κ I := by
   let obj : Object := { klass := Boot.hashId, payload := .hsh acc.toArray }
   let n : Machine := { m with heap := pushHeap m.heap obj }
   have he : Ext m n := ext_push obj hm.sat hm.core.basicSelf
@@ -93,7 +222,7 @@ private theorem hash_alloc {κ : Ctx} {I : Ty} {Γ : Env} {m : Machine} {σ τ :
   have h := RunSpec.answer (a := .val (.ref m.heap.objs.size))
     (show ResultOk m Γ (.hashOf σ τ) _ n κ I from
       ⟨Framed.of_ext he, hv, fun _ hv => by cases hv; exact hn⟩)
-  simpa only [StepSpec, hashNext, Builtins.allocHsh, Heap.alloc,
+  simpa only [StepSpec, Interp.hashLitNext, Builtins.allocHsh, Heap.alloc,
     n, obj, pushHeap, Interp.withCtl, deliverA, Answer.ctl, hk] using h
 
 private theorem hash_spec {κ κ' : Ctx} {Γ Γ' : Env} {I I' : Ty}
@@ -104,11 +233,11 @@ private theorem hash_spec {κ κ' : Ctx} {Γ Γ' : Env} {I I' : Ty}
     (htv : ∀ α ∈ vs, ∀ m v, denM α m v → denM τ m v)
     {m : Machine} (hm : StateOk κ Γ I m) (hk : m.kont = [])
     (acc : List (Value × Value)) (ha : PairsDen m σ τ acc) :
-    StepSpec m Γ' (.hashOf σ τ) (hashNext m acc (toRubyPairs ps)) κ' I' := by
+    StepSpec m Γ' (.hashOf σ τ) (Interp.hashLitNext m acc (toRubyPairs ps)) κ' I' := by
   induction hs generalizing m acc with
   | nil => exact hash_alloc hm hk acc ha
   | @cons κ κk κv κ' Γ Γk Γv Γ' I Ik Iv I' α β k v ps ks vs hkey hval hs ih =>
-    simp only [toRubyPairs, hashNext, StepSpec, Interp.withKont, hk]
+    simp only [toRubyPairs, Interp.hashLitNext, StepSpec, Interp.withKont, hk]
     change RunSpec m (pushK [.hshKeyK acc (toRuby v) (toRubyPairs ps)] (evalFrom m k))
       Γ' (.hashOf σ τ) κ' I'
     apply (hkey m hm).bindSpec hm.rootClean (by
@@ -135,11 +264,11 @@ private theorem hash_spec {κ κ' : Ctx} {Γ Γ' : Env} {I I' : Ty}
           (show Interp.stepFn _ = .next (deliverA (.esc j) o []) from by cases j <;> rfl)
         exact RunSpec.answer ⟨ho.1, ho.2.1, fun _ hv => by cases hv⟩
       | val val =>
-        have hacc := hashPut_den (hacc.framed ho.1 hfk hfv)
-          (ho.1.firstOrder σ hfk key hkey) (htv β (by simp) o val ho.2.1)
-        have hnext := ih (m := deliverA (.val val) o []) (fun α hα => htk α (by simp [hα]))
-          (fun α hα => htv α (by simp [hα])) (StateOk_deliverA (ho.2.2 val rfl)) rfl
-          (hashPut o.heap acc key val) (hacc.framed (Framed_reCtl _ _ _) hfk hfv)
+        have hacc := hacc.framed ho.1 hfk hfv
+        have hkeyo := ho.1.firstOrder σ hfk key hkey
+        have hval := htv β (by simp) o val ho.2.1
+        have hs : StateOk κv Γv Iv (deliverA (.val val) o []) := StateOk_deliverA (ho.2.2 val rfl)
+        have hfr := Framed_reCtl o (Answer.ctl (.val val)) []
         have h : RunSpec (deliverA (.val val) o [])
             (deliverA (.val val) o [.hshValK acc key (toRubyPairs ps)]) Γ' (.hashOf σ τ) κ' I' := by
           apply RunSpec.of_stepSpec (by rfl)
@@ -147,10 +276,34 @@ private theorem hash_spec {κ κ' : Ctx} {Γ Γ' : Env} {I I' : Ty}
             (if Builtins.complexEqualityImpure o.heap 100 key ||
                 acc.any (fun (k, _) => Builtins.complexEqualityImpure o.heap 100 k) then
               .unsupported "Hash literal with effectful Complex key comparison"
-             else hashNext (deliverA (.val val) o []) (hashPut o.heap acc key val) (toRubyPairs ps)) κ' I'
+             else
+              match acc.findIdx? (fun (k', _) => valueEql o.heap k' key) with
+              | some i => Interp.hashLitNext (deliverA (.val val) o [])
+                  (acc.set i (acc[i]!.1, val)) (toRubyPairs ps)
+              | none =>
+                match Builtins.hashKey? o.heap key with
+                | none => .unsupported Builtins.hashKeyDeclined
+                | some (key, h) => Interp.hashLitNext { deliverA (.val val) o [] with heap := h }
+                    (acc ++ [(key, val)]) (toRubyPairs ps))
+            κ' I'
           split
           · trivial
-          · exact hnext
+          · split
+            · rename_i i hi
+              have hlt := (List.findIdx?_eq_some_iff_findIdx_eq.mp hi).1
+              exact ih (m := deliverA (.val val) o []) (fun α hα => htk α (by simp [hα]))
+                (fun α hα => htv α (by simp [hα])) hs rfl _
+                ((hacc.set hlt hval).framed hfr hfk hfv)
+            · split
+              · trivial
+              · rename_i key' h' hkey'
+                obtain ⟨hm', hfr', hd⟩ :=
+                  hashKey?_ok (m := deliverA (.val val) o []) hs hfk
+                    (hfr.firstOrder σ hfk key hkeyo) hkey'
+                have hpd := ((hacc.framed hfr hfk hfv).framed hfr' hfk hfv).append hd
+                  (hfr'.firstOrder τ hfv val (hfr.firstOrder τ hfv val hval))
+                exact (ih (fun α hα => htk α (by simp [hα]))
+                  (fun α hα => htv α (by simp [hα])) hm' rfl _ hpd).rebase hfr'
         exact h.rebase (ho.1.trans (Framed_reCtl _ _ _))
 
 theorem SemSafeCtxA.hashLit {κ κ' : Ctx} {Γ Γ' : Env} {I I' : Ty}

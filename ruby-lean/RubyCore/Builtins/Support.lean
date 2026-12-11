@@ -470,22 +470,22 @@ def dupObj (m : Machine) (o : ObjId) (keepFrozen : Bool) : Value × Machine :=
     and every other key are stored as they are. CRuby's copy drops the original's
     instance variables and singleton class; such a key answers `none`, and the
     caller declines. An existing key is never replaced, so callers ask only when
-    the key is new. CRuby's copy is also interned (`rb_fstring`), which the model
+    the key is new. It answers the key and the heap that holds it. CRuby's copy is also interned (`rb_fstring`), which the model
     does not track, as for `String#-@`. -/
-def hashKey? (m : Machine) (k : Value) : Option (Value × Machine) :=
+def hashKey? (h : Heap) (k : Value) : Option (Value × Heap) :=
   match k with
   | .ref o =>
-    let src := m.heap.get o
+    let src := h.get o
     match src.payload with
     | .str s =>
-      if src.frozen || src.klass != Boot.stringId then some (k, m)
+      if src.frozen || src.klass != Boot.stringId then some (k, h)
       else if src.eigen.isSome || !src.ivars.isEmpty then none
       else
-        let (o2, h) := m.heap.alloc
-          { klass := Boot.stringId, payload := .str s, frozen := true, binary := src.binary }
-        some (.ref o2, { m with heap := h })
-    | _ => some (k, m)
-  | _ => some (k, m)
+        let (o2, h) :=
+          h.alloc { klass := Boot.stringId, payload := .str s, frozen := true, binary := src.binary }
+        some (.ref o2, h)
+    | _ => some (k, h)
+  | _ => some (k, h)
 
 /-- Why `hashKey?` declined. -/
 def hashKeyDeclined : String :=

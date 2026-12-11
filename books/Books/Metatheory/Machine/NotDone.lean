@@ -1032,6 +1032,13 @@ open RubyCore.Interp RubyCore.Builtins
   unfold RubyCore.Interp.cpathContainer
   nd_walk
 
+@[simp, ndLem] theorem hashLitNext_notDone :
+    ∀ (m : Machine) (acc : List (Value × Value)) (rest : List (Expr × Expr)),
+  isDone (Interp.hashLitNext m acc rest) = false := by
+  intros
+  unfold RubyCore.Interp.hashLitNext
+  nd_walk
+
 /-- `applyKont` at a *non-empty* continuation: every arm either steps, gates, or unwinds —
 none of them is the run's own end. -/
 @[simp, ndLem] theorem applyKont_notDone (m : Machine) (v : Value) (hne : m.kont ≠ []) :
