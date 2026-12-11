@@ -1,8 +1,8 @@
 {
   "corpus": "bootstraptest",
   "ran": 1287,
-  "agree": 1087,
-  "sut_unsupported": 194,
+  "agree": 1088,
+  "sut_unsupported": 193,
   "not_compared": 6,
   "disagree": 0
 }
