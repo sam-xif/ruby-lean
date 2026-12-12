@@ -134,10 +134,10 @@ Structural and syntax-directed rules:
   (`Books/Contracts/Contract.lean`) for soundness, or prove the loop directly over
   `Finishes` by induction on the measure.
 
-Builtin sends, each under a `W` hypothesis that the method is the builtin:
+Builtin sends, each under a `W` hypothesis that the method is the builtin
+(Integer operators are done: `Rules/IntOp.lean`):
 
-- Integer `+ - * < <= > >= ==`, on operands given by sub-triples;
-- then `Array#push`, `Array#size`/`length`, `Array#[]`, `Array#==`. These are the
+- `Array#push`, `Array#size`/`length`, `Array#[]`, `Array#==`. These are the
   ones the existing array contracts use. `Denotation.lean`'s `array_eq_self`
   shows what the `Builtins.run` gates cost.
 
@@ -202,13 +202,12 @@ Do them in order, and commit each step as it lands.
 
 | # | Work | Done when |
 |---|---|---|
-| 2 | Integer builtin rules, and `W` proved for one real world | Re-prove `Arith.clamp`'s body (`examples/arith`) with the logic |
-| 3 | `Spec`, `call`, `spec_of_body`, and the bridge to the contract statement | One existing contract from `Proved/` (`DistanceBetween` or `ListsAdd`) proved through the logic. Measure its check time against the existing proof and report both |
+| 3 | `Spec`, `call`, `spec_of_body`, and the bridge to the contract statement. The bridge's world is the program's own (`finished` in `Books/Contracts/Denotation.lean`): prove its `IntBinop` facts as `Worlds/Booted.lean` does for the booted world, as a `HeapWorld` over that heap | One existing contract from `Proved/` (`DistanceBetween` or `ListsAdd`) proved through the logic. Measure its check time against the existing proof and report both |
 | 4 | `while'` with invariant and measure | `Arith.sum_to` from `examples/arith`, which has no proof today, proved. Its loop body calls `invariant { … }` (from `runtime/contracts`), so the rule must step over that call, and could take the loop invariant from it |
 | 5 | Recursion | A recursive method's contract proved (add a small example program) |
 | 6 | Agent integration: `register_rule`, the rule index in the prompt, proposed rules, usage records | The agent proves one contract in the playground using the logic, and contributes at least one rule while doing so |
 
-Milestones 2–4 complete the prototype, and 5 and 6 come after it. Report after
+Milestones 3 and 4 complete the prototype, and 5 and 6 come after it. Report after
 milestone 3: that is where the design either holds or needs to change.
 
 ## Where things go

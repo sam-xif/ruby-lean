@@ -31,8 +31,9 @@ holds of `v` and the machine it leaves. This is total correctness.
   (`idle`). So the rule for a literal is `P ⊢ Q v`.
 - **`W`** is the world invariant: what every rule may assume of the machine, such
   as "`Integer#+` is the builtin". It is a parameter, so no rule depends on one
-  program. A rule that changes the machine asks, as a premise, that its change
-  keep `W`.
+  program. A rule that needs a fact about the world takes it as a premise about
+  `W` (`World.lean`), and a rule that changes the machine asks that its change
+  keep `W`. A concrete world proves its facts once (`Worlds/`).
 
 ## Rules and the registry
 
@@ -62,6 +63,7 @@ soundness uses an axiom beyond Lean's three, or if two rules share a name.
 | [`Rules/Local.lean`](Rules/Local.lean) | `local_read`, `local_write` |
 | [`Rules/Seq.lean`](Rules/Seq.lean) | `seq_nil`, `seq_one`, `seq_cons` |
 | [`Rules/If.lean`](Rules/If.lean) | `if_else`, `if_then` |
+| [`Rules/IntOp.lean`](Rules/IntOp.lean) | `int_binop`: `a op b` on Integers, for any operator the world provides an `IntBinop` fact for |
 
 ## The other files
 
@@ -69,7 +71,12 @@ soundness uses an axiom beyond Lean's three, or if two rules share a name.
 |---|---|
 | [`Finishes.lean`](Finishes.lean) | Runs to an answer point: one step, and composition under extra continuation frames (`Finishes.pushK`), which every compound rule's proof uses |
 | [`Locals.lean`](Locals.lean) | Locals in assertions: reading and binding ignore what is in flight, and `FrameReady`, the frame shape under which a bound local reads back |
+| [`World.lean`](World.lean) | Facts a world invariant provides to rules. `IntBinop W op f`: in every machine of `W`, sending `op` to two Integers is one step to `f x y` |
+| [`Worlds/HeapWorld.lean`](Worlds/HeapWorld.lean) | `HeapWorld H₀`: machines whose heap is `H₀`'s objects, then any others. An `IntBinop` fact for it is one statement about `invoke` |
+| [`Worlds/Booted.lean`](Worlds/Booted.lean) | The booted core library's world, and its `IntBinop` facts for `+ - * < <= > >= ==`, each checked by one kernel evaluation of `invoke` (about four seconds for the eight) |
+| [`IntOps.lean`](IntOps.lean) | The comparison builtins' results, restated with `decide` |
 | [`Examples/IfLocals.lean`](Examples/IfLocals.lean) | A body with an `if` over locals, derived from the registry alone |
+| [`Examples/Clamp.lean`](Examples/Clamp.lean) | `Arith.clamp`'s body, derived from the registry in any world with `Integer#<` and `Integer#>`, and its postcondition in the booted world |
 
 ## Build
 
