@@ -197,9 +197,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--effort", help="the agent's effort")
     p.add_argument("--max-turns", type=int, help="the agent's turn limit")
     p.add_argument(
-        "--typed",
+        "--untyped",
         action="store_true",
-        help="state contracts with Integer arguments the typed way too, for the program logic",
+        help="state contracts with only Integer arguments the older way, not for the program logic",
     )
     p.add_argument("--no-wait", action="store_true", help="print the job and return")
     c = sub.add_parser("contracts", help="upload DIR and list the contracts in it")
@@ -244,8 +244,8 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             options = {k: v for k, v in (("samples", args.samples), ("effort", args.effort),
                                          ("max_turns", args.max_turns)) if v is not None}  # fmt: skip
-            if args.typed:
-                options["typed"] = True
+            if args.untyped:
+                options["typed"] = False
             job = client.start(snap["snapshot_id"], args.entry, args.contract or "all",
                                "agent" if args.agent else "check", _proofs(args.proof),
                                options)  # fmt: skip

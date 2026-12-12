@@ -1,106 +1,14 @@
 open Checker.Soundness (isIntV)
 
-
-/-! ## The world: the facts the proof takes from `m₀`
-
-The world invariant is `HeapWorld m₀.heap`: the heap is `m₀`'s objects, then any
-others. The array argument is the first object after `m₀`'s. Every fact taken from
-`m₀` is in one declaration, `world_dispatch`, so the kernel builds `m₀` once. -/
-
-/-- The world: `m₀`'s objects, then any. -/
-abbrev W : Assn := HeapWorld m₀.heap
+/-! The header's world section gives `W`, `ownerV` (the module `Lists`),
+`methBody` (`arr.push(x)`), `owner_const`, `method_entry`, `rootClean_world`,
+`int_eq` and the array argument's `push_spec`, `last_spec` and `equal_spec`. -/
 
 /-- The array argument: the first object after `m₀`'s. -/
 abbrev arr : Value := slot m₀ 0
 
 /-- The array argument holds `xs`. -/
 abbrev ArrAt (xs : Array Value) : Assn := ArrAtIn m₀.heap xs
-
-/-! ## The program's own definitions -/
-
-/-- The module `Lists`. -/
-def listsV : Value := (constOwn m₀.heap Boot.objectId "Lists").getD .nil
-
-/-- `Lists.add`'s body: `arr.push(x)`. -/
-def addBody : Expr := .send (some (.var .lvar "arr")) "push" [.var .lvar "x"] none
-
-/-- `Lists.add`, as the definitions left it. -/
-def addDef : MethodDef := ((lookup m₀.heap listsV "add").map (·.2)).getD default
-
-/-! ## The dispatches, evaluated by the kernel
-
-Every fact the proof takes from the world is one evaluation of the dispatch, with
-the rest of the machine, the call site and the unknown objects left as variables.
-They are one declaration because the kernel then builds `m₀`, which means running
-the program's definitions, once rather than once per fact. -/
-
-theorem world_dispatch :
-    Checker.Soundness.rootCleanB m₀ = true ∧
-    (∀ extra : List RubyCore.Object,
-      constOwn (grownHeap m₀.heap extra) Boot.objectId "Lists" = some listsV) ∧
-    (∀ (m : Machine) (site : SendSite) (a b : Value) (extra : List RubyCore.Object),
-      Interp.invoke { m with heap := grownHeap m₀.heap extra } listsV site "add" [a, b] none [] =
-        .next (enter { m with heap := grownHeap m₀.heap extra }
-          (methodFrame listsV "add" addDef ["arr", "x"] [a, b]) addBody)) ∧
-    (∀ (m : Machine) (site : SendSite) (xs : Array Value) (k : Nat)
-        (rest : List RubyCore.Object) (n : Int),
-      Interp.invoke (withArr m₀.heap m xs k rest) arr site "push" [.int n] none [] =
-        .next { withArr m₀.heap m (xs ++ #[.int n]) (k + 1) rest with ctl := .value arr }) ∧
-    (∀ (m : Machine) (site : SendSite) (xs : Array Value) (k : Nat)
-        (rest : List RubyCore.Object),
-      Interp.invoke (withArr m₀.heap m xs k rest) arr site "last" [] none [] =
-        .next { withArr m₀.heap m xs k rest with ctl := .value (xs.back?.getD .nil) }) ∧
-    (∀ (m : Machine) (site : SendSite) (xs : Array Value) (k : Nat)
-        (rest : List RubyCore.Object),
-      Interp.invoke (withArr m₀.heap m xs k rest) arr site "equal?" [arr] none [] =
-        .next { withArr m₀.heap m xs k rest with ctl := .value (.bool true) }) ∧
-    (∀ (m : Machine) (site : SendSite) (x y : Int) (extra : List RubyCore.Object),
-      Interp.invoke { m with heap := grownHeap m₀.heap extra } (.int x) site "==" [.int y] none [] =
-        .next { m with heap := grownHeap m₀.heap extra, ctl := .value (.bool (x == y)) }) := by
-  refine ⟨?_, fun _ => ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · kernel_rfl
-  · kernel_rfl
-  all_goals intro m site; cases site <;> intros <;> kernel_rfl
-
-/-! ## What the proof uses -/
-
-theorem lists_const : TopConst W "Lists" listsV := TopConst.of_grownHeap world_dispatch.2.1
-
-theorem add_entry : MethodEntry W listsV "add" ["arr", "x"] addBody := by
-  refine MethodEntry.of_frame addDef fun m site args ⟨extra, he⟩ hlen => ?_
-  match args, hlen with
-  | [a, b], _ =>
-    rw [eq_withHeap (m := m) he]
-    exact world_dispatch.2.2.1 m site a b extra
-
-/-- `m₀` has no enumerator running, nor does any world machine. -/
-theorem rootClean_world (xs : Array Value) (rest : List RubyCore.Object) :
-    Checker.Soundness.RootClean (world m₀ [xs] rest) :=
-  RootClean.world (Checker.Soundness.rootCleanB_sound world_dispatch.1) [xs] rest
-
-/-- `arr.push(n)`: the array gains `n`. -/
-theorem push_spec : Spec W "push" (Array Value × Int)
-    (fun g r args m => r = arr ∧ args = [.int g.2] ∧ ArrAt g.1 m)
-    (fun g _ _ v m => v = arr ∧ ArrAt (g.1 ++ #[.int g.2]) m) :=
-  push_spec_of world_dispatch.2.2.2.1
-
-/-- `arr.last`: the last element. -/
-theorem last_spec : Spec W "last" (Array Value × Array Frame)
-    (fun g r args m => r = arr ∧ args = [] ∧ ArrAt g.1 m ∧ m.frames = g.2)
-    (fun g _ _ v m => v = g.1.back?.getD .nil ∧ ArrAt g.1 m ∧ m.frames = g.2) :=
-  reader_spec_of world_dispatch.2.2.2.2.1
-
-/-- `arr.equal?(arr)` is `true`. -/
-theorem equal_spec : Spec W "equal?" (Array Value × Array Frame)
-    (fun g r args m => r = arr ∧ args = [arr] ∧ ArrAt g.1 m ∧ m.frames = g.2)
-    (fun g _ _ v m => v = .bool true ∧ ArrAt g.1 m ∧ m.frames = g.2) :=
-  self_arg_spec_of world_dispatch.2.2.2.2.2.1
-
-/-- Integer `==` is the builtin. -/
-theorem int_eq : IntBinop W "==" eqV :=
-  IntBinop.congr (fun x y => by rw [eqV, int_beq]) (f := fun x y => .bool (x == y))
-    (IntBinop.of_grownHeap world_dispatch.2.2.2.2.2.2)
-
 
 /-! ## The proof through the logic -/
 
@@ -114,7 +22,7 @@ def AddPost (g : Array Value × Int) (_ : List Value) : Post := fun v m =>
   v = arr ∧ ArrAt (g.1 ++ #[.int g.2]) m
 
 theorem add_body (g : Array Value × Int) (args : List Value) :
-    Derivable registry W (fun m => Entered ["arr", "x"] args m ∧ AddPre g args m) addBody
+    Derivable registry W (fun m => Entered ["arr", "x"] args m ∧ AddPre g args m) methBody
       (AddPost g args) := by
   have := push_spec
   derive_triple
@@ -123,9 +31,9 @@ theorem add_body (g : Array Value × Int) (args : List Value) :
   exact ⟨g, ⟨ha, by rw [hx], hA⟩, fun _ _ _ h => h⟩
 
 theorem add_spec : Spec W "add" (Array Value × Int)
-    (fun g v args m => v = listsV ∧ AddPre g args m) (fun g _ args => AddPost g args) :=
+    (fun g v args m => v = ownerV ∧ AddPre g args m) (fun g _ args => AddPost g args) :=
   spec_of_body (HeapWorld.frameFree _) (fun _ _ _ _ _ h => h) (fun _ _ _ _ _ _ h => h)
-    (by decide) add_entry (fun _ _ _ h => by rw [h.1]; rfl)
+    (by decide) method_entry (fun _ _ _ h => by rw [h.1]; rfl)
     (fun g args => (add_body g args).sound)
 
 /-! ## The contract's programs -/
@@ -146,7 +54,7 @@ theorem call_derivable (ns : List Int) (n : Int) :
       (fun m => TopLevel m ∧ Entered (argNames 2) [arr, .int n] m ∧
         ArrAt (ns.map Value.int).toArray m)
       call (Result (.int n)) := by
-  have := lists_const
+  have := owner_const
   have := add_spec
   simp only [call, callProgram, body, List.drop]
   derive_triple
@@ -179,7 +87,7 @@ theorem post_derivable (x r : Value) :
 
 theorem proof : Statement := by
   intro xs x rest
-  refine holdsAt_of_triples (HeapWorld.frameFree _) (rootClean_world xs rest)
+  refine holdsAt_of_triples (HeapWorld.frameFree _) (rootClean_world [xs] rest)
     (HeapWorld.world _ _ _) (ArrAt xs) (fun _ _ _ h => h) (ArrAtIn.world _ xs rest) True
     (Result x)
     (fun _ _ _ _ h => h) (by decide) (by decide) (by simp only [List.length]; decide)

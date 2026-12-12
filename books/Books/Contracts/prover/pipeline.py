@@ -53,7 +53,7 @@ class Options:
     max_turns: int = 60
     # State a contract with only Integer arguments the typed way too (`HoldsAt`),
     # which the program logic can prove; one with an Array is always stated so.
-    typed: bool = False
+    typed: bool = True
 
 
 @dataclass

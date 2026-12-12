@@ -89,6 +89,7 @@ def header(c, term_text=None, literal=LITERAL, typed=False):
         mock.patch.object(lean, "lean_term", return_value=term_text or term(S[0])),
         mock.patch.object(lean, "export_json", return_value='{"v":1}'),
         mock.patch.object(lean, "machine_literal", return_value=literal),
+        mock.patch.object(lean.world, "generate", return_value="WORLD SECTION\n"),
     ):
         return lean.header(c, S, typed)
 
@@ -194,6 +195,8 @@ def test_typed_header():
     # The world's machine is written out, and proved to be the definitions' machine.
     assert "def m₀ : Machine :=\n  { (start defs) with\n    ctl := RubyCore.Ctl.value" in hd.text
     assert "theorem m₀_finished : m₀ = finished 100000 defs := by kernel_rfl" in hd.text
+    # The world's facts follow the statement.
+    assert hd.text.endswith("post\n\nWORLD SECTION\n")
     # The program logic is imported and opened, to prove the statement with.
     assert "import Books.ProgramLogic.ContractProofs" in hd.text
     assert "open Books.ProgramLogic\n" in lean.preamble(hd)
@@ -223,6 +226,27 @@ def test_typed_header_without_a_literal():
     hd = header(array_contract(), "RubyCore.Expr.nil", literal=None)
     assert "def m₀ : Machine := finished 100000 defs" in hd.text
     assert "m₀_finished" not in hd.text
+
+
+def test_the_world_section_is_generated_from_the_programs():
+    c = array_contract()
+    with (
+        mock.patch.object(lean, "lean_term", side_effect=lambda p: f"TERM[{p.strip()[:8]}]"),
+        mock.patch.object(lean, "export_json", return_value='{"v":1}'),
+        mock.patch.object(lean, "machine_literal", return_value=None),
+        mock.patch.object(lean.world, "generate", return_value="") as gen,
+    ):
+        hd = lean.header(c, S)
+    contract, text, end, m0_def, defs, texts, _run = gen.call_args[0]
+    assert contract is c
+    assert text == hd.text
+    assert end == "end Books.Contracts.Proved.ListsAdd\n"
+    assert m0_def == "def m₀ : Machine := finished 100000 defs"
+    # The definitions are the whole program; only the contract's programs say
+    # which builtins are called.
+    assert defs == "TERM[module L]"
+    assert defs not in texts
+    assert len(texts) == 3
 
 
 def test_machine_literal():

@@ -353,31 +353,33 @@ registry's rules; `.sound` turns it into the triple. `derive_triple` builds the
 derivation from the program and leaves one goal, the verification condition: that
 the precondition gives what the program needs. The way to prove a contract:
 
-1. **The world.** `W := HeapWorld m₀.heap` (`m₀`'s objects, then any others). The
-   first array argument is `slot m₀ 0` and `ArrAtIn m₀.heap xs` says it holds
-   `xs`.
-2. **The facts about `m₀`, in one theorem.** The kernel reduces `m₀` again in every
-   declaration that needs it, about 1.5 s each, so put every fact that needs it in
-   one conjunction proved by `kernel_rfl` (`world_dispatch` below): the constants
-   the programs read, the entry into each of the program's methods they call
-   (`methodFrame`), and each builtin they call, as a dispatch with the rest of the
-   machine unknown (`withArr` for the array argument). Then get what the rules
-   need by instantiating lemmas proved for any heap: `TopConst.of_grownHeap`,
-   `MethodEntry.of_frame`, `push_spec_of`, `reader_spec_of`, `self_arg_spec_of`
-   (`Books/ProgramLogic/Worlds/ArrayArg.lean`), `IntBinop.of_grownHeap`,
-   `RootClean.world`. Elsewhere, do not make the kernel compare a closed term that
-   mentions `m₀` (`m₀.heap.objs.size` with `slot m₀ 0`, say): use the lemmas
-   stated with `slot` (`arrElems_slot`).
-3. **The program's methods.** A method the call reaches gets a `Spec` from a
+1. **The world, already in the header.** Its section "The world's facts",
+   generated from the programs and checked by the kernel, gives the world
+   invariant `W := HeapWorld m₀.heap` (`m₀`'s objects, then any others) and what
+   the rules need of it: `ownerV`, the method's owner, and `owner_const`, the
+   constant naming it; `methBody`, the method's body, and `method_entry`, that
+   calling it enters the body; `rootClean_world`; an `IntBinop` fact for each
+   Integer operator the programs use (`int_lt`, `int_add`, …); and, for the first
+   array argument (`slot m₀ 0`, whose elements `ArrAtIn m₀.heap xs` gives), a
+   `Spec` for each Array method the programs call (`push_spec`, `last_spec`,
+   `size_spec`, `equal_spec`, …). Do not redefine these names. A fact the header
+   lacks, you prove the same way: every fact that makes the kernel evaluate `m₀`
+   in one theorem, since it reduces `m₀` again, about 1.5 s, in each declaration
+   that needs it, and the logic's forms from it by lemmas proved for any heap
+   (`TopConst.of_grownHeap`, `MethodEntry.of_frame`, `IntBinop.of_grownHeap`,
+   `push_spec_of`, `reader_spec_of`, `self_arg_spec_of`). Do not make the kernel
+   compare a closed term that mentions `m₀` (`m₀.heap.objs.size` with
+   `slot m₀ 0`, say): use the lemmas stated with `slot` (`arrElems_slot`).
+2. **The program's methods.** A method the call reaches gets a `Spec` from a
    derivation of its body, by `spec_of_body` (`Books/ProgramLogic/Method.lean`).
-4. **The contract's three programs.** For each: `simp only [pre, preProgram, body,
+3. **The contract's three programs.** For each: `simp only [pre, preProgram, body,
    List.drop]` (and the same for `call` and `post`) to expose the expression, put
    the facts in the context (`have := push_spec`), then `derive_triple` (`using
    HeapWorld.setLocal` when the program binds a local), and prove what is left.
    A builtin's specification that changes nothing takes the caller's frames as
    its ghost, so its postcondition says they are unchanged; `getLocal_of_frames`
    then reads the caller's locals after the call.
-5. **The bridge.** `holdsAt_of_triples` (`Books/ProgramLogic/Contract.lean`) gives
+4. **The bridge.** `holdsAt_of_triples` (`Books/ProgramLogic/Contract.lean`) gives
    `HoldsAt` from the three triples.
 
 Not covered yet: loops, blocks, Strings, objects other than the array arguments,

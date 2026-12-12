@@ -423,9 +423,9 @@ def test_the_command_line(server, tmp_path, capsys):
     proof.write_text("PROOF")
     assert set(client_mod.collect(str(root))) == {"lib/contracts.rb", "lib/main.rb"}
     argv = ["--server", c.server, "prove", str(root), "--entry", "lib/main.rb",
-            "--contract", "M.inc", "--proof", f"M.inc={proof}", "--typed"]  # fmt: skip
+            "--contract", "M.inc", "--proof", f"M.inc={proof}", "--untyped"]  # fmt: skip
     assert client_mod.main(argv) == 0
-    assert prover.calls[-1][1].typed
+    assert not prover.calls[-1][1].typed
     out = capsys.readouterr().out
     assert "M.inc: PROVED: checks" in out
     assert f"{c.server}/snapshots/" in out

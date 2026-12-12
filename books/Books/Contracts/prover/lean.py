@@ -27,6 +27,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
+from . import world
 from .paths import BOOKS, EXPORT_JSON, RUBY, RUBY_LEAN
 
 STANDARD_AXIOMS = {"propext", "Classical.choice", "Quot.sound"}
@@ -422,7 +423,7 @@ theorem holds_of_statement (h : Statement) :
 TYPED_RESERVED = {
     "rest", "defs", "pre", "post", "call", "preProgram", "postProgram", "callProgram",
     "Statement", "world", "slot", "body", "grow", "bindIn", "finished", "finishes", "proof",
-}  # fmt: skip
+} | world.NAMES  # fmt: skip
 
 # How long the definitions may run, in transitions, to build the world.
 DEFINITIONS_FUEL = 100000
@@ -558,10 +559,21 @@ def Statement : Prop :=
     HoldsAt ({world}) [{", ".join(args)}] [{", ".join(t["arguments"])}] {t["returns"]} call
       {_strings(t["pre_params"])} pre {_strings(t["post_params"])} post
 """
+    text += world_section(contract, text, f"end {module_name(name)}\n", terms)
     return Header(
         name=name, params=params, sentinels=[leaf["sentinel"] for leaf in leaves], text=text,
         contract=contract, types=types, typed=True,
     )  # fmt: skip
+
+
+def world_section(contract: dict, text: str, end: str, terms: dict[str, str]) -> str:
+    """The facts about `m₀` a proof through the program logic needs, checked by the
+    kernel (`world.py`); empty if none checks."""
+    m0_def = f"def m₀ : Machine := finished {DEFINITIONS_FUEL} defs"
+    section = world.generate(contract, text, end, m0_def, terms["defs"],
+                             [v for k, v in terms.items() if k != "defs"],
+                             lambda t: lean(t, timeout=600))  # fmt: skip
+    return "\n" + section if section else ""
 
 
 def machine_literal(defs: str) -> str | None:

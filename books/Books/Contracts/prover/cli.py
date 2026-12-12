@@ -125,10 +125,10 @@ def prove_one(c: dict, args, srcs: dict[str, str]) -> str:
         model=args.model,
         effort=args.effort,
         max_turns=args.max_turns,
-        typed=args.typed,
+        typed=not args.untyped,
     )
     try:
-        name = lean.header(c, args.sentinels, args.typed).name
+        name = lean.header(c, args.sentinels, not args.untyped).name
     except lean.ContractError:
         name = None
     target = os.path.join(args.out, f"{name}.lean") if name else None
@@ -189,10 +189,10 @@ def main(argv: list[str] | None = None) -> int:
         "--transcripts", action="store_true", help="save each agent conversation beside its proof"
     )
     ap.add_argument(
-        "--typed",
+        "--untyped",
         action="store_true",
-        help="state contracts with Integer arguments the typed way too, which the program "
-        "logic can prove (contracts with an Array always are)",
+        help="state contracts with only Integer arguments the older way (Accepts), which the "
+        "program logic cannot prove; by default they are stated the typed way when they can be",
     )
     ap.add_argument("--list", action="store_true", help="list the contracts and stop")
     args = ap.parse_args(argv)
