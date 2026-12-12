@@ -65,6 +65,33 @@ soundness uses an axiom beyond Lean's three, or if two rules share a name.
 | [`Rules/If.lean`](Rules/If.lean) | `if_else`, `if_then` |
 | [`Rules/IntOp.lean`](Rules/IntOp.lean) | `int_binop`: `a op b` on Integers, for any operator the world provides an `IntBinop` fact for |
 
+## Deriving a triple: `derive_triple`
+
+`derive_triple` ([`Tactic/DeriveTriple.lean`](Tactic/DeriveTriple.lean)) builds a
+derivation by following the program. It works backwards from the postcondition,
+so it fixes every assertion between statements itself, and it leaves one
+verification condition: the precondition entails what the body needs. For
+`Arith.distance` the whole proof of the body is:
+
+```lean
+theorem body_derivable … : Derivable registry W (Pre a b) body (Post a b) := by
+  derive_triple using hW
+  rintro m ⟨hr, ha, hb⟩
+  simp [triple_simp, subV, Post, Good, hr, ha, hb]
+  omega
+```
+
+The `using` terms settle side conditions, here that binding a local keeps `W`.
+`triple_simp` is a simp set for the condition: locals after a binding,
+truthiness, the operators' values.
+
+The tactic names no rule. It applies the lemmas tagged `@[triple_rule]`
+([`Tactic/Backward.lean`](Tactic/Backward.lean)): each registered rule, stated so
+its premises can be handled last to first. A new rule is used by the tactic once
+it has such a lemma. Side conditions are tried only when nothing in them is still
+unknown, except by `assumption`, so the tactic cannot close a goal by choosing an
+unknown that another goal depends on.
+
 ## The other files
 
 | File | What it says |
@@ -75,9 +102,9 @@ soundness uses an axiom beyond Lean's three, or if two rules share a name.
 | [`Worlds/HeapWorld.lean`](Worlds/HeapWorld.lean) | `HeapWorld H₀`: machines whose heap is `H₀`'s objects, then any others. An `IntBinop` fact for it is one statement about `invoke` |
 | [`Worlds/Booted.lean`](Worlds/Booted.lean) | The booted core library's world, and its `IntBinop` facts for `+ - * < <= > >= ==`, each checked by one kernel evaluation of `invoke` (about four seconds for the eight) |
 | [`IntOps.lean`](IntOps.lean) | The comparison builtins' results, restated with `decide` |
-| [`Examples/IfLocals.lean`](Examples/IfLocals.lean) | A body with an `if` over locals, derived from the registry alone |
-| [`Examples/Distance.lean`](Examples/Distance.lean) | `Arith.distance`: an assignment, an `if` without `else` and two operators, derived from the registry, and its result in the booted world |
-| [`Examples/Clamp.lean`](Examples/Clamp.lean) | `Arith.clamp`'s body, derived from the registry in any world with `Integer#<` and `Integer#>`, and its postcondition in the booted world |
+| [`Examples/IfLocals.lean`](Examples/IfLocals.lean) | A body with an `if` over locals, derived from the registry by hand, one `Closed.rule` per construct: what `derive_triple` builds |
+| [`Examples/Distance.lean`](Examples/Distance.lean) | `Arith.distance`: an assignment, an `if` without `else` and two operators, derived by `derive_triple`, and its result in the booted world |
+| [`Examples/Clamp.lean`](Examples/Clamp.lean) | `Arith.clamp`'s body, derived by `derive_triple` in any world with `Integer#<` and `Integer#>`, and its postcondition in the booted world |
 
 ## Build
 
