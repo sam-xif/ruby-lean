@@ -198,6 +198,14 @@ every read of a class, a method or an argument reduces. A proof turns
 (`den_int_array`) and evaluates with `ns` unknown. Where the kernel can't go on,
 such as at the last element of an array of unknown length, the proof shows what
 the value is, and `returns_of_value` carries the run on from there.
+
+The statement defines the program's machine, `m₀`, by writing it out
+([`MachineTerm.lean`](MachineTerm.lean)): the machine the program starts in,
+with the objects and fields its definitions changed or added, and every
+unchanged object of the booted heap by name. The header proves once, by
+`kernel_rfl`, that `m₀` is the machine the definitions leave. Otherwise the
+kernel would run the definitions again for every theorem that mentions the
+world, which for a small program costs over a second per theorem.
 [`Proved/ListsAdd.lean`](Proved/ListsAdd.lean) is one such proof, and
 [`DenotationExamples.lean`](DenotationExamples.lean) has three more, written by
 hand.
@@ -240,6 +248,15 @@ loop over it or a sort.
    tools — `run_lean` (elaborate scratch Lean after the statement),
    `check_proof`, `read_file` and `search` (both limited to the model, the
    books and the docs) — until `check_proof` accepts.
+
+   The agent's Lean runs build on each other. The header is compiled once
+   into a module that each run imports, under `books/.lake/contract-headers/`,
+   named by a hash of its text and of the compiled books it imports. A
+   `run_lean` call with `keep` that checks is compiled into one more module
+   after it, so later runs see its declarations without checking them again.
+   `check_proof` checks the submitted text against those modules first, and
+   then, to accept it, checks the kept blocks and the submitted text as one
+   file after the header. That file is what is recorded.
 
 [`prover/pipeline.py`](prover/pipeline.py) does steps 2 to 4 for one contract;
 the command line and the server both run it.

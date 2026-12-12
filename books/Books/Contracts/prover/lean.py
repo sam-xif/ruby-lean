@@ -16,6 +16,7 @@ in the proof can stand in for either.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -23,6 +24,7 @@ import signal
 import subprocess
 import tempfile
 import threading
+import time
 from dataclasses import dataclass, field
 
 from .paths import BOOKS, EXPORT_JSON, RUBY, RUBY_LEAN
@@ -476,7 +478,23 @@ def {key} : Expr :=
 {indent(terms[key])}
 """
 
+    m0 = machine_literal(terms["defs"])
+    if m0:
+        world_def = f"""/-- The program's machine, once its definitions have run, written out: the machine
+    `defs` starts in, with what the definitions changed (`Books/Contracts/MachineTerm.lean`).
+    The kernel would otherwise run the definitions again for every theorem that
+    mentions the world. -/
+def m₀ : Machine :=
+{indent(m0)}
+
+/-- `m₀` is the machine the definitions leave. -/
+theorem m₀_finished : m₀ = finished {DEFINITIONS_FUEL} defs := by kernel_rfl"""
+    else:
+        world_def = f"""/-- The program's machine, once its definitions have run. -/
+def m₀ : Machine := finished {DEFINITIONS_FUEL} defs"""
+
     text = f"""import Books.Contracts.Denotation
+import Books.Contracts.MachineTerm
 
 /-!
 # The contract of `{call}`
@@ -499,6 +517,7 @@ machine after its definitions, then one Array per array argument, then any objec
 namespace {module_name(name)}
 open RubyCore RubyCore.Interp Books Books.Contracts Books.Contracts.Denotation
 open Checker.Soundness (denM arrElems?)
+open Books.Contracts.MachineTerm (classPayload)
 
 set_option maxRecDepth 1000000
 set_option maxHeartbeats 0
@@ -515,8 +534,7 @@ four programs above. -/
 -- The definitions finish, so the world is built from the program's machine.
 #guard finishes {DEFINITIONS_FUEL} defs
 
-/-- The program's machine, once its definitions have run. -/
-def m₀ : Machine := finished {DEFINITIONS_FUEL} defs
+{world_def}
 
 /-- The precondition's body, without the assignments. -/
 def pre : Expr := body {len(t["pre_params"])} preProgram
@@ -538,6 +556,26 @@ def Statement : Prop :=
         name=name, params=params, sentinels=[leaf["sentinel"] for leaf in leaves], text=text,
         contract=contract, types=types, typed=True,
     )  # fmt: skip
+
+
+def machine_literal(defs: str) -> str | None:
+    """The machine `defs` leaves, as a Lean term (`Books/Contracts/MachineTerm.lean`);
+    None if it cannot be written out, and the header then computes it."""
+    code = f"""import Books.Contracts.MachineTerm
+import Books.Contracts.Denotation
+open RubyCore Books Books.Contracts.Denotation
+
+def defs : Expr :=
+{indent(defs)}
+
+#eval IO.println (Books.Contracts.MachineTerm.machineTerm "(start defs)" (start defs)
+  (finished {DEFINITIONS_FUEL} defs))
+"""
+    rc, out = lean(code, timeout=300)
+    out = out.strip()
+    if _failed(rc, out) or not out.startswith("{ (start defs) with"):
+        return None
+    return out
 
 
 def _strings(xs: list[str]) -> str:
@@ -649,27 +687,39 @@ def limited(cmd: list[str], cpu_seconds: int) -> list[str]:
     return ["/bin/sh", "-c", 'ulimit -t "$0" && exec "$@"', str(cpu_seconds), *cmd]
 
 
-def lean(file_text: str, timeout: int = 900) -> tuple[int, str]:
-    """Elaborate a Lean file with the books package on the path. The run is
+def lean(file_text: str, timeout: int = 900, module: str | None = None) -> tuple[int, str]:
+    """Elaborate a Lean file with the books package on the path, and the compiled
+    headers (`HEADERS`) too. With `module` (`ContractHeaders.K…`), the file is
+    compiled as that module into `HEADERS`, for later files to import. The run is
     limited in wall-clock and CPU time, waits for a free Lean slot, and stops when
     this thread's work is cancelled."""
     if cancelled():
         raise Cancelled
-    fd, path = tempfile.mkstemp(suffix=".lean", dir=None)
+    if module:
+        # Lean names a module by its path under the root, so the source goes there.
+        path = module_file(module, ".lean")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        args = ["--root=" + HEADERS, "-o", module_file(module, ".olean.tmp"), path]
+    else:
+        fd, path = tempfile.mkstemp(suffix=".lean")
+        os.close(fd)
+        args = [path]
     try:
-        with os.fdopen(fd, "w") as fh:
+        with open(path, "w") as fh:
             fh.write(file_text)
         slots = _lean_slots
         while not slots.acquire(timeout=0.5):
             if cancelled():
                 raise Cancelled
         try:
+            env = dict(os.environ, LEAN_PATH=HEADERS)
             p = subprocess.Popen(
-                limited(["lake", "env", "lean", path], timeout + 60),
+                limited(["lake", "env", "lean", *args], timeout + 60),
                 cwd=BOOKS,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
+                env=env,
             )
             out = _wait(p, timeout)
         finally:
@@ -701,6 +751,172 @@ def _wait(p: subprocess.Popen, timeout: int) -> str | None:
                 if cancelled():
                     raise Cancelled from None
                 return None
+
+
+# Compiled headers, and the declarations an agent chose to keep, as Lean modules
+# that later files import, so that neither is elaborated again. A module's name
+# is a hash of its text and of the compiled books it imports, so a changed
+# header or a rebuilt book gets a new one.
+HEADERS = os.path.join(BOOKS, ".lake", "contract-headers")
+
+# The books' compiled modules a header imports, directly or not.
+HEADER_IMPORTS = ("Contract", "Denotation", "MachineTerm", "Explore")
+
+# Compiled modules not used for this long are removed.
+HEADER_DAYS = 14
+
+_build_guard = threading.Lock()
+_build_locks: dict[str, threading.Lock] = {}
+
+
+def module_file(module: str, suffix: str) -> str:
+    return os.path.join(HEADERS, *module.split(".")) + suffix
+
+
+def _fingerprint() -> str:
+    """When the compiled books a header imports were built."""
+    lib = os.path.join(BOOKS, ".lake", "build", "lib", "lean", "Books", "Contracts")
+    parts = []
+    for name in HEADER_IMPORTS:
+        try:
+            st = os.stat(os.path.join(lib, name + ".olean"))
+            parts.append(f"{name}:{st.st_size}:{st.st_mtime_ns}")
+        except OSError:
+            parts.append(f"{name}:missing")
+    return ";".join(parts)
+
+
+def _digest(*texts: str) -> str:
+    return hashlib.sha256("\0".join(texts).encode()).hexdigest()[:24]
+
+
+def _failed(rc: int, out: str) -> bool:
+    return rc != 0 or bool(re.search(r":\d+:\d+: error", out))
+
+
+def _prune() -> None:
+    folder = os.path.join(HEADERS, "ContractHeaders")
+    cutoff = time.time() - HEADER_DAYS * 86400
+    with contextlib.suppress(OSError):
+        for name in os.listdir(folder):
+            path = os.path.join(folder, name)
+            with contextlib.suppress(OSError):
+                if os.stat(path).st_mtime < cutoff:
+                    os.unlink(path)
+
+
+def compiled(module: str, text: str, timeout: int = 900) -> tuple[bool, str]:
+    """Compile `text` as `module` unless it already is; whether it compiled, and
+    Lean's messages."""
+    with _build_guard:
+        lock = _build_locks.setdefault(module, threading.Lock())
+    with lock:
+        olean = module_file(module, ".olean")
+        if os.path.exists(olean):
+            os.utime(olean)
+            return True, ""
+        rc, out = lean(text, timeout, module=module)
+        tmp = module_file(module, ".olean.tmp")
+        if not _failed(rc, out) and "declaration uses 'sorry'" not in out and os.path.exists(tmp):
+            os.replace(tmp, olean)
+            return True, out
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        return False, out
+
+
+def preamble(h: Header) -> str:
+    """The header's namespace, `open`s and options: what a file that imports the
+    compiled header starts with, to be in the same place."""
+    lines = h.text.splitlines()
+    start = next((i for i, ln in enumerate(lines) if ln.startswith("namespace ")), len(lines))
+    out = []
+    for ln in lines[start:]:
+        if ln.startswith(("/--", "def ", "/-!")):
+            break
+        out.append(ln)
+    return "\n".join(out).strip()
+
+
+class Session:
+    """One agent's Lean: the header compiled once, and each block of declarations
+    the agent kept compiled after it, so that a run elaborates only its own text.
+    Only `check` accepts a proof, and it does so by checking the whole file."""
+
+    def __init__(self, h: Header):
+        self.h = h
+        self.kept: list[str] = []
+        self._layer: str | None = None
+        self._header: tuple[str | None, str] | None = None
+
+    def header_module(self) -> tuple[str | None, str]:
+        """The compiled header's module, or None and why it did not compile."""
+        if self._header is None:
+            _prune()
+            name = "ContractHeaders.H" + _digest(_fingerprint(), self.h.text)
+            ok, out = compiled(name, self.h.text + f"\nend {self.h.module}\n")
+            self._header = (name if ok else None, out)
+        return self._header
+
+    def base(self) -> str | None:
+        return self._layer or self.header_module()[0]
+
+    def _file(self, base: str, code: str, close: bool = True) -> str:
+        end = f"\n\nend {self.h.module}\n" if close else "\n"
+        return f"import {base}\n\n{preamble(self.h)}\n\n{code}{end}"
+
+    def kept_text(self) -> str:
+        return "\n\n".join(self.kept)
+
+    def run(self, code: str, keep: bool = False, timeout: int = 600) -> str:
+        """Lean's messages for `code` after the header and what was kept. With
+        `keep`, `code` is kept for the runs after it if it checks."""
+        bad = [w for w in forbidden(code) if keep or w not in ("sorry", "admit")]
+        if bad:
+            return f"refused: the code may not contain: {', '.join(bad)}"
+        base = self.base()
+        if base is None:
+            if keep:
+                return "not kept: the header did not compile:\n" + self.header_module()[1][-3000:]
+            text = self.h.text + "\n" + self.kept_text() + "\n" + code
+            rc, out = lean(text + f"\n\nend {self.h.module}\n", timeout)
+            return out.strip() or f"(no messages; lean exited with status {rc})"
+        if keep:
+            name = "ContractHeaders.K" + _digest(base, code)
+            ok, out = compiled(name, self._file(base, code), timeout)
+            if not ok:
+                return (
+                    out.strip() or "(no messages)"
+                ) + "\n\nNOT KEPT: fix the errors and send it again."
+            self.kept.append(code)
+            self._layer = name
+            return (out.strip() or "(no messages)") + (
+                f"\n\nKEPT: block {len(self.kept)}; later runs and check_proof see its declarations."
+            )
+        rc, out = lean(self._file(base, code), timeout)
+        return out.strip() or f"(no messages; lean exited with status {rc})"
+
+    def check(self, proof: str, timeout: int = 900) -> tuple[Outcome, str]:
+        """Is `proof`, after the kept declarations, a proof of the contract? The
+        outcome, and the whole proof text it was decided for."""
+        whole = (self.kept_text() + "\n\n" + proof) if self.kept else proof
+        bad = forbidden(proof)
+        if bad:
+            return Outcome(False, f"the proof may not contain: {', '.join(bad)}"), whole
+        base = self.base()
+        if base is not None:
+            # A quick check against the compiled modules first: most proofs that fail
+            # fail here, without the header and the kept blocks run again.
+            rc, out = lean(self._file(base, proof + "\n" + footer(self.h), close=False), timeout)
+            if _failed(rc, out):
+                return Outcome(False, out or f"lean exited with status {rc}"), whole
+        outcome = check(self.h, whole, timeout)
+        if not outcome.ok and base is not None and self.kept:
+            outcome.messages = (
+                "The proof checks after the kept blocks, but not as one file (the kept "
+                "blocks, then the proof), which is what is recorded:\n" + outcome.messages
+            )
+        return outcome, whole
 
 
 def axiom_line(h: Header, output: str) -> str | None:
@@ -738,11 +954,7 @@ def check(h: Header, proof: str, timeout: int = 900) -> Outcome:
 
 def explore(h: Header, code: str, timeout: int = 600) -> str:
     """Run Lean commands after the header, for the agent to look around."""
-    bad = [w for w in forbidden(code) if w not in ("sorry", "admit")]
-    if bad:
-        return f"refused: the code may not contain: {', '.join(bad)}"
-    rc, out = lean(h.text + "\n" + code + f"\n\nend {h.module}\n", timeout)
-    return out.strip() or f"(no messages; lean exited with status {rc})"
+    return Session(h).run(code, timeout=timeout)
 
 
 def final_file(h: Header, proof: str, audit: str) -> str:

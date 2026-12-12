@@ -37,24 +37,33 @@ TOOLS = [
         "name": "run_lean",
         "description": (
             "Elaborate Lean commands after the contract's header (inside its namespace, with "
-            "`pre`, `post` and `Statement` in scope) and return Lean's messages. Use it to look "
-            "around (`#kernel_steps 3000 (fun (x : Int) => start (post x))`, "
-            "`#kernel_whnf …`, `#contract_trace 300 (start (post 3))`) and to try lemmas. "
-            "Each call re-elaborates the header, so put several commands in one call. "
-            "Nothing from one call is kept for the next."
+            "`pre`, `post` and `Statement` in scope) and after every block kept so far, and "
+            "return Lean's messages. Use it to look around "
+            "(`#kernel_steps 3000 (fun (x : Int) => start (post x))`, `#kernel_whnf …`, "
+            "`#contract_trace 300 (start (post 3))`) and to try lemmas. The header is compiled "
+            "once, so a run costs only its own commands. With `keep: true`, code that checks "
+            "(no errors, no `sorry`) is kept: later runs and `check_proof` see its declarations "
+            "without checking them again. Keep each lemma once it checks."
         ),
         "eager_input_streaming": True,
         "input_schema": {
             "type": "object",
-            "properties": {"code": {"type": "string", "description": "Lean commands"}},
+            "properties": {
+                "code": {"type": "string", "description": "Lean commands"},
+                "keep": {
+                    "type": "boolean",
+                    "description": "Keep the declarations for later calls if the code checks",
+                },
+            },
             "required": ["code"],
         },
     },
     {
         "name": "check_proof",
         "description": (
-            "Submit a complete proof: Lean text, placed after the header, that defines "
-            "`theorem proof : Statement`. The prover appends its own check "
+            "Submit a proof: Lean text, placed after the header and the kept blocks, that "
+            "defines `theorem proof : Statement`. Send only what is not kept already; the "
+            "recorded proof is the kept blocks followed by this text. The prover appends its own check "
             "(`contract_holds : Statement := proof` and an axiom audit) and elaborates the file. "
             "Returns `ACCEPTED` or Lean's messages. Only this accepts a proof."
         ),
@@ -224,9 +233,10 @@ on a value it cannot decide (`a > b` for variables `a`, `b`).
      decrease (no exact step counts needed).
 
 Work in small checked steps: state a few segment theorems, run them with
-`run_lean`, and fix what fails, before writing the final assembly. Each Lean run
-takes tens of seconds; batch what you can. `abbrev` names for the machines keep
-statements short. `set_option maxRecDepth` and `maxHeartbeats` are already set.
+`run_lean`, and fix what fails, before writing the final assembly. Keep each
+block once it checks (`keep: true`), so that later runs and `check_proof` build
+on it without checking it again, and submit only the assembly. `abbrev` names
+for the machines keep statements short. `set_option maxRecDepth` and `maxHeartbeats` are already set.
 Prove `post` and the frame as two theorems and combine them:
 `theorem proof : Statement := fun a b _ => ⟨post_ok a b, frame a b⟩`. (A
 contract with an Array argument or result has no frame; see its section below.)
@@ -456,6 +466,8 @@ def _valid(block) -> str | None:
             return f"{key} must be a string"
         if key in data and prop["type"] == "integer" and not isinstance(data[key], int):
             return f"{key} must be an integer"
+        if key in data and prop["type"] == "boolean" and not isinstance(data[key], bool):
+            return f"{key} must be true or false"
     return None
 
 
@@ -471,6 +483,7 @@ class Prover:
         self.log = log or (lambda msg: print(msg, file=sys.stderr, flush=True))
         self.client = client or _client()
         self.accepted: tuple[str, str] | None = None
+        self.session = lean.Session(h)
 
     def tool(self, block) -> tuple[str, bool]:
         """Run one tool call; the text to send back and whether it is an error."""
@@ -479,13 +492,14 @@ class Prover:
             return json.dumps({"INVALID_INPUT": problem, "received": str(block.input)[:2000]}), True
         args = block.input
         if block.name == "run_lean":
-            self.log(f"    run_lean ({len(args['code'])} chars)")
-            return _clip(lean.explore(self.h, args["code"])), False
+            keep = bool(args.get("keep"))
+            self.log(f"    run_lean ({len(args['code'])} chars{', keep' if keep else ''})")
+            return _clip(self.session.run(args["code"], keep=keep)), False
         if block.name == "check_proof":
             self.log(f"    check_proof ({len(args['proof'])} chars)")
-            outcome = lean.check(self.h, args["proof"])
+            outcome, whole = self.session.check(args["proof"])
             if outcome.ok:
-                self.accepted = (args["proof"], outcome.audit)
+                self.accepted = (whole, outcome.audit)
                 return "ACCEPTED", False
             return _clip(outcome.messages), True
         if block.name == "read_file":

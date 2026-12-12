@@ -81,10 +81,14 @@ def test_abstract():
 # ── the statement ────────────────────────────────────────────────────────────
 
 
-def header(c, term_text=None):
+LITERAL = "{ (start defs) with\n  ctl := RubyCore.Ctl.value RubyCore.Value.nil }"
+
+
+def header(c, term_text=None, literal=LITERAL):
     with (
         mock.patch.object(lean, "lean_term", return_value=term_text or term(S[0])),
         mock.patch.object(lean, "export_json", return_value='{"v":1}'),
+        mock.patch.object(lean, "machine_literal", return_value=literal),
     ):
         return lean.header(c, S)
 
@@ -187,6 +191,33 @@ def test_typed_header():
     assert "#guard finishes 100000 defs" in hd.text
     for k in ("defs", "preProgram", "postProgram", "callProgram"):
         assert f'#guard exports "{{\\"v\\":1}}" {k}' in hd.text
+    # The world's machine is written out, and proved to be the definitions' machine.
+    assert "def m₀ : Machine :=\n  { (start defs) with\n    ctl := RubyCore.Ctl.value" in hd.text
+    assert "theorem m₀_finished : m₀ = finished 100000 defs := by kernel_rfl" in hd.text
+    assert "open Books.Contracts.MachineTerm (classPayload)" in lean.preamble(hd)
+    assert lean.preamble(hd).startswith("namespace Books.Contracts.Proved.ListsAdd\n")
+    assert lean.preamble(hd).endswith("set_option maxHeartbeats 0")
+
+
+def test_typed_header_without_a_literal():
+    hd = header(array_contract(), "RubyCore.Expr.nil", literal=None)
+    assert "def m₀ : Machine := finished 100000 defs" in hd.text
+    assert "m₀_finished" not in hd.text
+
+
+def test_machine_literal():
+    with mock.patch.object(lean, "lean", return_value=(0, LITERAL + "\n")) as run:
+        assert lean.machine_literal("RubyCore.Expr.nil") == LITERAL
+    code = run.call_args[0][0]
+    assert "def defs : Expr :=\n  RubyCore.Expr.nil" in code
+    assert '#eval IO.println (Books.Contracts.MachineTerm.machineTerm "(start defs)"' in code
+    for ret in [
+        (1, LITERAL),
+        (0, "Proof.lean:1:0: error: no"),
+        (0, LITERAL + "\nx.lean:2:0: error: y"),
+    ]:
+        with mock.patch.object(lean, "lean", return_value=ret):
+            assert lean.machine_literal("RubyCore.Expr.nil") is None
 
 
 def test_typed_surveys():
@@ -530,19 +561,23 @@ def prover(h, script, **kw):
 
 def test_agent_explores_then_proves(h):
     script = [
-        message(block("text", text="looking"), block("tool_use", id="1", name="run_lean", input={"code": "#check 1"})),
+        message(block("text", text="looking"), block("tool_use", id="1", name="run_lean", input={"code": "#check 1", "keep": True})),
         message(block("tool_use", id="2", name="check_proof", input={"proof": "bad"})),
         message(block("tool_use", id="3", name="check_proof", input={"proof": "good"})),
     ]  # fmt: skip
     p, client = prover(h, script)
     outcomes = {"bad": lean.Outcome(False, "error: x"), "good": lean.Outcome(True, "", "AUDIT")}
     with (
-        mock.patch.object(lean, "explore", return_value="ok"),
-        mock.patch.object(lean, "check", side_effect=lambda h, proof: outcomes[proof]),
+        mock.patch.object(lean.Session, "run", return_value="ok") as run,
+        mock.patch.object(
+            lean.Session, "check", side_effect=lambda proof: (outcomes[proof], "kept\n\n" + proof)
+        ),
     ):
         r = p.run("go")
     assert r.proved
-    assert (r.proof, r.audit, r.turns) == ("good", "AUDIT", 3)
+    run.assert_called_once_with("#check 1", keep=True)
+    # The recorded proof is the kept blocks, then what was submitted.
+    assert (r.proof, r.audit, r.turns) == ("kept\n\ngood", "AUDIT", 3)
     req = client.requests[0]
     assert req["model"] == "claude-opus-5-5"
     assert req["thinking"] == {"type": "adaptive"}
@@ -599,6 +634,8 @@ def test_agent_truncation_invalid_input_and_turn_limit(h):
         ("read_file", "x", "the input is not an object"),
         ("read_file", {"path": 1}, "path must be a string"),
         ("read_file", {"path": "a", "offset": "1"}, "offset must be an integer"),
+        ("run_lean", {"code": "x", "keep": "yes"}, "keep must be true or false"),
+        ("run_lean", {"code": "x", "keep": False}, None),
     ],
 )
 def test_tool_input_validation(name, inp, problem):
@@ -656,3 +693,128 @@ def test_saved_proof(tmp_path):
 def test_rel():
     assert cli.rel("/definitely/elsewhere/x") == "/definitely/elsewhere/x"
     assert cli.rel(os.path.join(os.getcwd(), "a")) == "a"
+
+
+# ── the compiled header, and what the agent keeps ────────────────────────────
+
+SESSION_HEADER = """import Books.Contracts.Contract
+
+/-! doc -/
+namespace Books.Contracts.Proved.ArithSumTo
+open RubyCore Books
+
+set_option maxHeartbeats 0
+
+/-- The precondition. -/
+def pre : Expr := x
+"""
+
+
+class FakeLean:
+    """`lean.lean`: fails on text containing one of `fail`, and writes the module's
+    compiled file when asked to compile one."""
+
+    def __init__(self, *fail):
+        self.fail = fail
+        self.calls: list[tuple[str, str | None]] = []
+
+    def __call__(self, text, timeout=900, module=None):
+        self.calls.append((text, module))
+        if any(f in text for f in self.fail):
+            return 1, "Proof.lean:9:0: error: no"
+        if module:
+            path = lean.module_file(module, ".olean.tmp")
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as fh:
+                fh.write("compiled")
+        return 0, ""
+
+    def modules(self):
+        return [m for _, m in self.calls if m]
+
+
+@pytest.fixture
+def sh() -> lean.Header:
+    return lean.Header("ArithSumTo", ["n"], S[:1], SESSION_HEADER, contract())
+
+
+def test_preamble(sh):
+    assert lean.preamble(sh) == (
+        "namespace Books.Contracts.Proved.ArithSumTo\nopen RubyCore Books\n\n"
+        "set_option maxHeartbeats 0"
+    )
+    assert lean.preamble(lean.Header("X", [], [], "no namespace", contract())) == ""
+
+
+def test_session_compiles_the_header_once(sh):
+    fake = FakeLean()
+    with mock.patch.object(lean, "lean", fake):
+        assert "no messages" in lean.Session(sh).run("#check 1")
+        assert "no messages" in lean.Session(sh).run("#check 2")
+    header, first, second = fake.calls
+    assert header[1].startswith("ContractHeaders.H")
+    assert header[0] == SESSION_HEADER + "\nend Books.Contracts.Proved.ArithSumTo\n"
+    assert first[0].startswith(f"import {header[1]}\n\nnamespace Books.Contracts.Proved.ArithSumTo")
+    assert first[0].endswith("#check 1\n\nend Books.Contracts.Proved.ArithSumTo\n")
+    assert first[1] is None
+    assert second[1] is None
+    assert os.path.exists(lean.module_file(header[1], ".olean"))
+    assert not os.path.exists(lean.module_file(header[1], ".olean.tmp"))
+
+
+def test_session_keeps_what_checks(sh):
+    fake = FakeLean("BAD")
+    with mock.patch.object(lean, "lean", fake):
+        s = lean.Session(sh)
+        assert "KEPT: block 1" in s.run("theorem a : True := trivial", keep=True)
+        assert "NOT KEPT" in s.run("theorem b : BAD", keep=True)
+        assert "refused" in s.run("theorem c : True := sorry", keep=True)
+        assert "KEPT: block 2" in s.run("theorem d : True := a", keep=True)
+        s.run("#check d")
+    assert s.kept == ["theorem a : True := trivial", "theorem d : True := a"]
+    header, layer1, _bad, layer2 = fake.modules()
+    assert layer1.startswith("ContractHeaders.K")
+    texts = {m: t for t, m in fake.calls if m}
+    assert texts[layer1].startswith(f"import {header}\n")
+    assert texts[layer2].startswith(f"import {layer1}\n")
+    assert fake.calls[-1][0].startswith(f"import {layer2}\n")
+    # Sorry is refused only in what is kept.
+    with mock.patch.object(lean, "lean", fake):
+        assert "refused" not in s.run("example : True := sorry")
+
+
+def test_session_check(sh):
+    fake = FakeLean("BAD")
+    full = mock.Mock(return_value=lean.Outcome(True, "", "AUDIT"))
+    with mock.patch.object(lean, "lean", fake), mock.patch.object(lean, "check", full):
+        s = lean.Session(sh)
+        s.run("theorem a : True := trivial", keep=True)
+        o, whole = s.check("theorem proof : BAD")
+        assert not o.ok
+        assert "error" in o.messages
+        full.assert_not_called()
+        o, whole = s.check("theorem proof : Statement := x")
+    assert o.ok
+    assert whole == "theorem a : True := trivial\n\ntheorem proof : Statement := x"
+    assert full.call_args[0][1] == whole
+    quick = fake.calls[-1][0]
+    assert quick.count("end Books.Contracts.Proved.ArithSumTo") == 1
+    assert "contract_holds" in quick
+    full.return_value = lean.Outcome(False, "Proof.lean:1:0: error: z")
+    with mock.patch.object(lean, "lean", fake), mock.patch.object(lean, "check", full):
+        o, _ = s.check("theorem proof : Statement := x")
+        assert "not as one file" in o.messages
+        o, _ = s.check("axiom x : False")
+    assert "may not contain" in o.messages
+
+
+def test_session_without_a_compiled_header(sh):
+    fake = FakeLean("namespace Books.Contracts.Proved.ArithSumTo\nopen")
+    with mock.patch.object(lean, "lean", fake):
+        s = lean.Session(sh)
+        assert "not kept: the header did not compile" in s.run(
+            "theorem a : True := trivial", keep=True
+        )
+        s.run("#check 1")
+    assert fake.calls[-1][1] is None
+    assert fake.calls[-1][0].startswith(SESSION_HEADER)
