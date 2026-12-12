@@ -74,12 +74,15 @@ theorem idle_setLocal (m : Machine) (x : String) (v : Value) :
 def FrameReady (m : Machine) : Prop :=
   m.stack.headD 0 < m.frames.size ∧ (m.frames.getD (m.stack.headD 0) default).localAlias = none
 
+theorem frameReady_setLocal (m : Machine) (x : String) (v : Value) :
+    FrameReady (m.setLocal x v) ↔ FrameReady m := by
+  rw [FrameReady, FrameReady, Checker.Soundness.setLocal_eq_setAt,
+    Checker.Soundness.setAt_framesSize, Checker.Soundness.setAt_stack,
+    Checker.Soundness.setAt_localAlias]
+
 theorem FrameReady.setLocal {m : Machine} (h : FrameReady m) (x : String) (v : Value) :
-    FrameReady (m.setLocal x v) := by
-  rw [Checker.Soundness.setLocal_eq_setAt]
-  refine ⟨?_, ?_⟩
-  · rw [Checker.Soundness.setAt_framesSize, Checker.Soundness.setAt_stack]; exact h.1
-  · rw [Checker.Soundness.setAt_stack, Checker.Soundness.setAt_localAlias]; exact h.2
+    FrameReady (m.setLocal x v) :=
+  (frameReady_setLocal m x v).2 h
 
 theorem getLocal_setLocal_self {m : Machine} (h : FrameReady m) (x : String) (v : Value) :
     (m.setLocal x v).getLocal x = v :=
