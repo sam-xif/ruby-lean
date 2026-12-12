@@ -145,8 +145,28 @@ constructors build, not for every Segment a program could reach some other way
 Each program builds every argument once and passes that object on: the
 postcondition and the `modifies` list see the very object the method received,
 so a method that changes its argument can say so with `modifies { |p| [p] }`
-([`Geometry.shift`](examples/arith/lib/geometry.rb)). A result may also be an
-instance of a class of the program; the postcondition then checks `is_a?`.
+([`Geometry.shift`](examples/arith/lib/geometry.rb)).
+
+## Types
+
+Every type in a `sig` is read by `to_ty` from the type-soundness book's
+[`read_sigs.rb`](../TypeSoundness/scripts/read_sigs.rb), into the type checker's
+own grammar, the one `denM` is defined over
+([`extract/sig_types.rb`](extract/sig_types.rb)). It reads `Integer`, `String`,
+`Float`, `Symbol`, `T::Boolean`, `NilClass`, class names, `T.nilable(…)`,
+`T.any` of two types, `T::Array[…]` and `T::Hash[…, …]`, nested in any way, and
+`void`. A class name is resolved the way Ruby resolves it, innermost scope first,
+among the program's classes, or else must be a builtin class such as `Array`.
+`T.untyped`, `T.any` of three or more types (nest them:
+`T.any(A, T.any(B, C))`) and procs are declined.
+
+A result may have any of these types. The postcondition program checks it in
+Ruby first: `T.any(String, T::Array[Integer])` becomes
+`(r.is_a?(String) || (r.is_a?(Array) && r.all? { |e| e.is_a?(Integer) }))`. A
+contract with an Array anywhere in its types states the result's type in Lean
+instead, as `denM` of the same type
+([Contracts with an Array](#contracts-with-an-array)). An argument's type is
+narrower; see the table above.
 
 ## Contracts with an Array
 
@@ -188,8 +208,9 @@ assigned `nil` first so the desugarer reads them as locals. The statement drops
 those assignments again (`body`). Tests run the usual pre- and postcondition
 programs, with array literals in place of the arguments.
 
-The other arguments of such a contract must be Integers, and its result an
-Integer, a Boolean, `nil`, an Array of Integers, or `void`. It must be a
+Such a statement is made for any contract with an Array anywhere in its argument
+or result types. Its arguments must be Integers or `T::Array[Integer]`s; its
+result may have any type in [Types](#types). It must be a
 `def self.` method with no `modifies` block. Not covered yet: an argument array
 at any other id, or one with a singleton class or instance variables; two
 arguments that are the same array; a machine other than "just after the
@@ -308,9 +329,8 @@ prover.
 ## Limits
 
 - Arguments are `Integer`, `String`, `T::Array[Integer]`, or instances of the
-  program's classes built by their typed `initialize`; results are `Integer`,
-  `String`, `T::Boolean`, `NilClass`, `T::Array[Integer]`, an instance of the
-  program's class, or `void`. A contract with an Array has the narrower list in
+  program's classes built by their typed `initialize`; results may have any type
+  in [Types](#types). A contract with an Array has the narrower list in
   [Contracts with an Array](#contracts-with-an-array). Parameters must be
   required and positional.
 - Instance methods are called on `Owner.new` with no arguments, so their owner

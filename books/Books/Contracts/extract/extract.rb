@@ -31,6 +31,7 @@
 # Anything that cannot be linked or stated faithfully is declined with a reason,
 # never approximated.
 require "prism"
+require_relative "sig_types"
 
 module ContractExtract
   # Integer literals that stand for the arguments. Each is far outside anything
@@ -41,29 +42,16 @@ module ContractExtract
 
   RUNTIME_MARK = "ruby-lean: contracts-runtime"
 
-  # Sorbet types of a leaf, as the Lean type it is quantified over.
-  LEAF_TYPES = { "Integer" => "Int", "String" => "String" }.freeze
+  # The one Array type an argument may have, as the type-soundness book's type.
+  # Its sentinel is an Integer, and the argument is the Array literal holding
+  # it, `[sentinel]`; a test replaces the sentinel with a list of elements.
+  INT_ARRAY = { "tag" => "arrayOf", "elem" => { "tag" => "int" } }.freeze
 
-  # The array type an argument may have. Its sentinel is an Integer, and the
-  # argument is the Array literal holding it, `[sentinel]`; a test replaces the
-  # sentinel with a list of elements.
-  INT_ARRAY = "T::Array[Integer]"
-
-  # The sig types a typed statement (one with an Array) takes and returns, as
-  # the type-soundness book's types.
-  TYPED_ARGUMENTS = { "Integer" => ".int", INT_ARRAY => "(.arrayOf .int)" }.freeze
-  TYPED_RETURNS = {
-    "Integer" => ".int", "T::Boolean" => ".bool", "NilClass" => ".nilT", "void" => ".any",
-    INT_ARRAY => "(.arrayOf .int)"
-  }.freeze
-
-  # Return types, as a Ruby test of the result conjoined to the postcondition.
-  RETURN_CHECKS = {
-    "Integer" => "%<r>s.is_a?(Integer)",
-    "T::Boolean" => "(%<r>s == true || %<r>s == false)",
-    "NilClass" => "%<r>s.nil?",
-    "String" => "%<r>s.is_a?(String)",
-    INT_ARRAY => "(%<r>s.is_a?(Array) && %<r>s.all? { |e| e.is_a?(Integer) })"
+  # The types of a leaf, as the Lean type it is quantified over.
+  LEAVES = {
+    { "tag" => "int" } => "Int",
+    { "tag" => "cls", "name" => "String" } => "String",
+    INT_ARRAY => "IntArray"
   }.freeze
 
   RESULT = "contract_result__"
@@ -426,10 +414,12 @@ module ContractExtract
 
       params = method_params(defn, where)
       types, returns = read_sig(c[:sig], params, where)
+      tys = types.map { |t| sig_type(t, c[:nesting], where) }
+      ret = sig_type(returns, c[:nesting], "#{where}: the return type")
       receiver = receiver_for(c, defn, where)
       leaves = []
       args = params.zip(types).map { |name, type| arg_spec(type, name, c[:nesting], where, leaves) }
-      check = return_check(returns, c[:nesting], where)
+      check = type_check(ret, where)
 
       warnings = []
       pre_names, pre_body = block_parts(c[:pre], params, "pre", where, warnings)
@@ -445,7 +435,7 @@ module ContractExtract
         post_program: post_program(definitions, receiver, c[:name], args, post_names, post_body, check),
         setup_program: setup_program(definitions, receiver, mod_names, args, mod_body),
         call_program: "#{RECEIVER}.#{c[:name]}(#{globals(args.length).join(", ")})\n",
-        typed: typed(c, where, params, types, returns, leaves, receiver, definitions,
+        typed: typed(c, where, params, [types, tys], [returns, ret], leaves, receiver, definitions,
                      [pre_names, pre_body], [post_names, post_body]),
         warnings: warnings
       )
@@ -457,26 +447,26 @@ module ContractExtract
     # parts; each binds its parameters to nil first, so that the desugarer reads
     # them as locals, and the prover drops those assignments again.
     def typed(c, where, params, types, returns, leaves, receiver, definitions, pre, post)
-      unless types.include?(INT_ARRAY) || returns == INT_ARRAY
+      (types, tys), (returns, ret) = types, returns
+      unless tys.any? { |t| SigTypes.array?(t) } || SigTypes.array?(ret)
         if leaves.any? { |l| l["type"] == "IntArray" }
-          raise Unsupported, "#{where}: a #{INT_ARRAY} may be a method's argument, not a constructor's"
+          raise Unsupported, "#{where}: a T::Array[Integer] may be a method's argument, not a constructor's"
         end
         return nil
       end
 
-      bad = types.find { |t| !TYPED_ARGUMENTS.key?(t) }
+      bad = types.zip(tys).find { |_, t| ![{ "tag" => "int" }, INT_ARRAY].include?(t) }
       if bad
         raise Unsupported, "#{where}: with an Array argument or result, every argument must be an " \
-                           "Integer or a #{INT_ARRAY}, not #{bad}"
+                           "Integer or a T::Array[Integer], not #{bad[0]}"
       end
-      raise Unsupported, "#{where}: with an Array argument or result, return type #{returns} is not supported" \
-        unless TYPED_RETURNS.key?(returns)
       raise Unsupported, "#{where}: an Array argument needs a `def self.` method" unless c[:def].receiver
       raise Unsupported, "#{where}: `modifies` with an Array argument is not supported yet" if c[:modifies]
+
       call_args = params.each_index.map { |i| "__contract_a#{i}" }
       {
-        "arguments" => types.map { |t| TYPED_ARGUMENTS[t] },
-        "returns" => TYPED_RETURNS[returns],
+        "arguments" => tys.map { |t| SigTypes.lean(t) },
+        "returns" => lean_type(ret, returns, where),
         "definitions" => "#{definitions}\n",
         "pre_params" => pre[0],
         "pre_program" => condition_program(*pre),
@@ -484,6 +474,26 @@ module ContractExtract
         "post_program" => condition_program(*post),
         "call_program" => condition_program(call_args, "#{receiver}.#{c[:name]}(#{call_args.join(", ")})")
       }
+    end
+
+    # A sig type, read by the type-soundness book's reader (sig_types.rb), with
+    # its class names resolved where the sig is written.
+    def sig_type(text, nesting, where)
+      SigTypes.read(text, where) { |name| resolve_class(name, nesting) }
+    end
+
+    def lean_type(ty, text, where)
+      SigTypes.lean(ty)
+    rescue Unsupported => e
+      raise Unsupported, "#{where}: return type #{text}: #{e.message}"
+    end
+
+    # The Ruby test of a result's type, conjoined to the postcondition; nil for
+    # `void`.
+    def type_check(ty, where)
+      SigTypes.ruby_check(ty, RESULT)
+    rescue Unsupported => e
+      raise Unsupported, "#{where}: #{e.message}"
     end
 
     def condition_program(names, body)
@@ -522,28 +532,24 @@ module ContractExtract
       [params.map { |name| named[name] }, returns]
     end
 
-    # The Ruby expression that builds an argument of `type`, adding its leaves.
+    # The Ruby expression that builds an argument of `type` (its source text),
+    # adding its leaves.
     def arg_spec(type, name, nesting, where, leaves, seen = [])
-      if type == INT_ARRAY
+      ty = sig_type(type, nesting, where)
+      leaf = LEAVES[ty]
+      if leaf
         i = leaves.length
         raise Unsupported, "#{where}: at most #{SENTINELS.length} argument values" if i >= SENTINELS.length
 
-        leaves << { "name" => name, "type" => "IntArray", "sentinel" => SENTINELS[i].to_s }
-        return "[#{SENTINELS[i]}]"
-      end
-      if (lean = LEAF_TYPES[type])
-        i = leaves.length
-        raise Unsupported, "#{where}: at most #{SENTINELS.length} argument values" if i >= SENTINELS.length
-
-        sentinel = lean == "Int" ? SENTINELS[i].to_s : STRING_SENTINELS[i]
-        leaves << { "name" => name, "type" => lean, "sentinel" => sentinel }
-        return lean == "Int" ? sentinel : %("#{sentinel}")
+        sentinel = leaf == "String" ? STRING_SENTINELS[i] : SENTINELS[i].to_s
+        leaves << { "name" => name, "type" => leaf, "sentinel" => sentinel }
+        return { "Int" => sentinel, "String" => %("#{sentinel}"), "IntArray" => "[#{sentinel}]" }[leaf]
       end
 
-      cls = resolve_class(type.to_s.delete_prefix("::"), nesting)
+      cls = ty["tag"] == "cls" && @classes.include?(ty["name"]) ? ty["name"] : nil
       unless cls
         raise Unsupported, "#{where}: argument `#{name}` has type #{type}; an argument may be an Integer, a " \
-                           "String, a #{INT_ARRAY}, or an instance of a class the program defines"
+                           "String, a T::Array[Integer], or an instance of a class the program defines"
       end
       raise Unsupported, "#{where}: #{cls} is built from itself" if seen.include?(cls)
 
@@ -687,22 +693,10 @@ module ContractExtract
       [definitions, binds(names, args), "(#{body}\n)"].reject(&:empty?).join("\n") << "\n"
     end
 
-    # The Ruby test of a result's type: a builtin's, or `is_a?` a class the
-    # program defines; nil for `void`.
-    def return_check(returns, nesting, where)
-      return nil if returns == "void"
-      return RETURN_CHECKS[returns] if RETURN_CHECKS.key?(returns)
-
-      cls = resolve_class(returns.to_s.delete_prefix("::"), nesting)
-      raise Unsupported, "#{where}: return type #{returns} is not supported" unless cls
-
-      "%<r>s.is_a?(#{cls})"
-    end
-
     def post_program(definitions, receiver, name, args, names, body, check)
       temps = args.each_index.map { |i| "contract_arg_#{i}__" }
       call = "#{RESULT} = #{receiver}.#{name}(#{temps.join(", ")})"
-      test = check ? "(#{format(check, r: RESULT)}) && (#{body}\n)" : "(#{body}\n)"
+      test = check ? "(#{check}) && (#{body}\n)" : "(#{body}\n)"
       [definitions, binds(temps, args), call, binds(names, temps + [RESULT]), test]
         .reject(&:empty?).join("\n") << "\n"
     end

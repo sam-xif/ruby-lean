@@ -162,8 +162,14 @@ class TestExtract < Minitest::Test
       "needs a `sig`" => contract_in("pre { |x| x > 0 }\n  def self.f(x) = x", sig: ""),
       "an argument may be an Integer, a String" => contract_in("pre { |x| true }\n  def self.f(x) = x",
                                                                sig: "sig { params(x: Float).returns(Integer) }"),
-      "return type Float" => contract_in("pre { |x| true }\n  def self.f(x) = x",
-                                         sig: "sig { params(x: Integer).returns(Float) }"),
+      "cannot read the type T.untyped" => contract_in("pre { |x| true }\n  def self.f(x) = x",
+                                                      sig: "sig { params(x: Integer).returns(T.untyped) }"),
+      "cannot read the type T.any(Integer, String, Symbol)" =>
+        contract_in("pre { |x| true }\n  def self.f(x) = x",
+                    sig: "sig { params(x: Integer).returns(T.any(Integer, String, Symbol)) }"),
+      "Nope in T.nilable(Nope) is not a class" =>
+        contract_in("pre { |x| true }\n  def self.f(x) = x",
+                    sig: "sig { params(x: Integer).returns(T.nilable(Nope)) }"),
       "sig's parameters" => contract_in("pre { |x| true }\n  def self.f(y) = y"),
       "required positional" => contract_in("pre { |x| true }\n  def self.f(x = 1) = x"),
       "takes 2 parameters, expected 1" => contract_in("pre { |x, y| true }\n  def self.f(x) = x"),
@@ -298,7 +304,8 @@ class TestExtract < Minitest::Test
                "#{contract_in("pre { |p| true }\n  def self.f(p) = 1", sig: "sig { params(p: P).returns(Integer) }")}"
     assert_includes declined(loop_src), "P is built from itself"
     assert_includes declined(contract_in("pre { |x| true }\n  def self.f(x) = x",
-                                         sig: "sig { params(x: Integer).returns(Nope) }")), "return type Nope"
+                                         sig: "sig { params(x: Integer).returns(Nope) }")),
+                    "the return type: Nope is not a class the program defines"
   end
 
   def test_modifies_defaults_to_nothing_and_self_is_the_receiver
@@ -383,12 +390,57 @@ class TestExtract < Minitest::Test
       "`modifies` with an Array argument" =>
         contract_in("modifies { |a| [a] }\n  def self.f(a) = a",
                     sig: "sig { params(a: T::Array[Integer]).returns(Integer) }"),
-      "return type String is not supported" =>
+      "argument `a` has type T::Array[String]" =>
         contract_in("pre { |a| true }\n  def self.f(a) = a",
-                    sig: "sig { params(a: T::Array[Integer]).returns(String) }")
+                    sig: "sig { params(a: T::Array[String]).returns(Integer) }")
     }.each do |reason, src|
       assert_includes declined(src), reason, src
     end
+  end
+
+  def read_type(text, classes = [])
+    ContractExtract::SigTypes.read(text, "here") { |n| classes.include?(n) ? n : nil }
+  end
+
+  def test_sig_types_are_read_by_to_ty
+    union = read_type("T.any(String, T::Array[Integer])")
+    assert_equal "(.union (.cls \"String\") (.arrayOf .int))", ContractExtract::SigTypes.lean(union)
+    assert ContractExtract::SigTypes.array?(union)
+    assert_equal({ "tag" => "cls", "name" => "Geo::Point" }, read_type("::Geo::Point", ["Geo::Point"]))
+    assert_equal "(.nilable (.cls \"Geo::Point\"))",
+                 ContractExtract::SigTypes.lean(read_type("T.nilable(Geo::Point)", ["Geo::Point"]))
+    assert_equal ".float", ContractExtract::SigTypes.lean(read_type("Float"))
+    assert_nil ContractExtract::SigTypes.ruby_check(read_type("void"), "r")
+    e = assert_raises(ContractExtract::Unsupported) { read_type("T.any(A, B, C)") }
+    assert_match(/T.any of two types/, e.message)
+  end
+
+  def test_type_checks_run_under_cruby
+    {
+      "T.any(String, T::Array[Integer])" => [["a", [1, 2], []], [1, [1, "a"], nil]],
+      "T.nilable(T::Array[T::Array[Integer]])" => [[nil, [[1], []]], [[1], [[nil]]]],
+      "T::Hash[Symbol, Integer]" => [[{}, { a: 1 }], [{ "a" => 1 }, { a: nil }, []]],
+      "T::Boolean" => [[true, false], [nil, 0]],
+      "Float" => [[1.5], [1]]
+    }.each do |type, (good, bad)|
+      check = ContractExtract::SigTypes.ruby_check(read_type(type), "r")
+      good.each { |v| assert_equal true, eval_check(check, v), "#{type} #{v.inspect}" }
+      bad.each { |v| assert_equal false, eval_check(check, v), "#{type} #{v.inspect}" }
+    end
+  end
+
+  def eval_check(check, value)
+    b = binding
+    b.local_variable_set(:r, value)
+    b.eval(check)
+  end
+
+  def test_a_union_result_with_an_array_is_stated_with_denm
+    c = extract("main.rb" => contract_in("post { |n, r| true }\n  def self.f(n) = n > 0 ? \"pos\" : [n]",
+                                         sig: "sig { params(n: Integer).returns(T.any(String, T::Array[Integer])) }"))
+    t = c["contracts"][0]["typed"]
+    assert_equal [".int"], t["arguments"]
+    assert_equal "(.union (.cls \"String\") (.arrayOf .int))", t["returns"]
   end
 
   def test_nested_owner
