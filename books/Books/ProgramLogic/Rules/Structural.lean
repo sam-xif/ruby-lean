@@ -17,8 +17,8 @@ def conseq : Rule where
     (∀ m, P m → P' m) → J W P' e Q' → (∀ v m, Q' v m → Q v m) → J W P e Q
   sem := by
     intro W P P' Q Q' e hp h hq m hc hw hpm
-    obtain ⟨v, m', hf, hc', hw', hq'⟩ := h m hc hw (hp _ hpm)
-    exact ⟨v, m', hf, hc', hw', hq _ _ hq'⟩
+    obtain ⟨v, m', hf, hc', hs', hw', hq'⟩ := h m hc hw (hp _ hpm)
+    exact ⟨v, m', hf, hc', hs', hw', hq _ _ hq'⟩
 
 def exists_pre : Rule where
   name := "exists_pre"

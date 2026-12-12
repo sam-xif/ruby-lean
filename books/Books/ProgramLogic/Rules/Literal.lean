@@ -18,7 +18,7 @@ theorem value_step {W P : Assn} {e : Expr} {Q : Post} (v : Value)
     (hs : ∀ m, Interp.stepFn (resume m e) = .next { m with ctl := .value v, kont := [] })
     (h : ∀ m, P m → Q v m) : Triple W P e Q := by
   intro m hc hw hp
-  exact ⟨v, _, Finishes.step rfl (hs m) (Finishes.here rfl), hc, hw, h _ hp⟩
+  exact ⟨v, _, Finishes.step rfl (hs m) (Finishes.here rfl), hc, rfl, hw, h _ hp⟩
 
 def int_lit : Rule where
   name := "int_lit"
@@ -48,6 +48,6 @@ def str_lit : Rule where
     J W P (.str s) Q
   sem := by
     intro W P Q s hw' h m hc hw hp
-    exact ⟨_, _, Finishes.step rfl rfl (Finishes.here rfl), hc, hw' _ hw, h _ hp⟩
+    exact ⟨_, _, Finishes.step rfl rfl (Finishes.here rfl), hc, rfl, hw' _ hw, h _ hp⟩
 
 end Books.ProgramLogic

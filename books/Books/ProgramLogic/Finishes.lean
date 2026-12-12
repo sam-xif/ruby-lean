@@ -74,7 +74,7 @@ theorem Finishes.returns {m m' : Machine} {v : Value} (h : Finishes m (.val v) m
 theorem Triple.returns {W P : Assn} {e : Expr} {Q : Post} (h : Triple W P e Q) {m : Machine}
     (hc : RootClean m) (hw : W (idle m)) (hp : P (idle m)) :
     ∃ v m', Returns (resume m e) v m' ∧ W (idle m') ∧ Q v (idle m') :=
-  let ⟨v, m', hf, _, hw', hq⟩ := h m hc hw hp
+  let ⟨v, m', hf, _, _, hw', hq⟩ := h m hc hw hp
   ⟨v, m', hf.returns, hw', hq⟩
 
 end Books.ProgramLogic

@@ -21,7 +21,7 @@ def local_read : Rule where
   form J := ∀ W P Q x, (∀ m, P m → Q (m.getLocal x) m) → J W P (.var .lvar x) Q
   sem := by
     intro W P Q x h m hc hw hp
-    refine ⟨_, _, Finishes.step rfl rfl (Finishes.here rfl), hc, hw, ?_⟩
+    refine ⟨_, _, Finishes.step rfl rfl (Finishes.here rfl), hc, rfl, hw, ?_⟩
     have hq := h _ hp
     rw [getLocal_idle] at hq
     show Q ((resume m _).getLocal x) (idle m)
@@ -35,8 +35,8 @@ def local_write : Rule where
     J W P e (fun v m => Q v (m.setLocal x v)) → J W P (.vasgn .lvar x e) Q
   sem := by
     intro W P Q x e hw' h m hc hw hp
-    obtain ⟨v, m₁, f₁, hc₁, hw₁, hq₁⟩ := h m hc hw hp
-    refine ⟨v, { m₁.setLocal x v with ctl := .value v, kont := [] }, ?_, hc₁, ?_, ?_⟩
+    obtain ⟨v, m₁, f₁, hc₁, hs₁, hw₁, hq₁⟩ := h m hc hw hp
+    refine ⟨v, { m₁.setLocal x v with ctl := .value v, kont := [] }, ?_, hc₁, hs₁, ?_, ?_⟩
     · refine Finishes.step (m₁ := pushK [.asgnK .lvar x] (resume m e)) rfl rfl ?_
       refine Finishes.pushK _ (catchFree_asgnK x) hc f₁ hc₁ ?_
       refine Finishes.step rfl ?_ (Finishes.here rfl)

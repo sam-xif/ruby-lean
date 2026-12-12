@@ -16,6 +16,9 @@ that value and the machine it leaves.
 * `RootClean` (no Enumerator fiber is running or retained) holds at both ends of
   every triple. It is what lets a run be composed with the continuation frames
   around it (`runA_pushK`), so every rule gets it and every rule keeps it.
+* The frame stack is the same at both ends: an expression that finishes normally
+  pops every frame it pushed. A method call relies on this to return to its
+  caller's frame.
 * Assertions read the machine with nothing in flight (`idle`): `W` and `P` are
   asked of the machine a triple starts from, and `W` and `Q` of the machine it
   leaves, each with its control and continuation cleared. So a literal's rule is `P ⊢ Q v`, not a
@@ -49,6 +52,7 @@ def Finishes (m : Machine) (a : Answer) (m' : Machine) : Prop :=
 /-- **The triple.** Total correctness of `e`, under world invariant `W`. -/
 def Triple (W P : Assn) (e : Expr) (Q : Post) : Prop :=
   ∀ m, RootClean m → W (idle m) → P (idle m) →
-    ∃ v m', Finishes (resume m e) (.val v) m' ∧ RootClean m' ∧ W (idle m') ∧ Q v (idle m')
+    ∃ v m', Finishes (resume m e) (.val v) m' ∧ RootClean m' ∧ m'.stack = m.stack ∧
+      W (idle m') ∧ Q v (idle m')
 
 end Books.ProgramLogic

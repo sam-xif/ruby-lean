@@ -40,20 +40,20 @@ def if_else : Rule where
     J W P (.if' c t (some e)) Q
   sem := by
     intro W P C Q c t e hc' ht he m hc hw hp
-    obtain ⟨v, m₁, f₁, hc₁, hw₁, hq₁⟩ := hc' m hc hw hp
+    obtain ⟨v, m₁, f₁, hc₁, hs₁, hw₁, hq₁⟩ := hc' m hc hw hp
     have hstep : Interp.stepFn (resume m (.if' c t (some e))) =
         .next (pushK [.ifK t (some e)] (resume m c)) := rfl
     cases hv : v.truthy with
     | true =>
-      obtain ⟨w, m₂, f₂, hc₂, hw₂, hq₂⟩ := ht (idle m₁) hc₁ hw₁ ⟨v, hq₁, hv⟩
+      obtain ⟨w, m₂, f₂, hc₂, hs₂, hw₂, hq₂⟩ := ht (idle m₁) hc₁ hw₁ ⟨v, hq₁, hv⟩
       exact ⟨w, m₂, Finishes.step rfl hstep
         (Finishes.pushK _ (catchFree_ifK _ _) hc f₁ hc₁ (Finishes.step rfl (ifK_true hv) f₂)),
-        hc₂, hw₂, hq₂⟩
+        hc₂, hs₂.trans hs₁, hw₂, hq₂⟩
     | false =>
-      obtain ⟨w, m₂, f₂, hc₂, hw₂, hq₂⟩ := he (idle m₁) hc₁ hw₁ ⟨v, hq₁, hv⟩
+      obtain ⟨w, m₂, f₂, hc₂, hs₂, hw₂, hq₂⟩ := he (idle m₁) hc₁ hw₁ ⟨v, hq₁, hv⟩
       exact ⟨w, m₂, Finishes.step rfl hstep
         (Finishes.pushK _ (catchFree_ifK _ _) hc f₁ hc₁ (Finishes.step rfl (ifK_false hv) f₂)),
-        hc₂, hw₂, hq₂⟩
+        hc₂, hs₂.trans hs₁, hw₂, hq₂⟩
 
 def if_then : Rule where
   name := "if_then"
@@ -62,19 +62,19 @@ def if_then : Rule where
     J W P (.if' c t none) Q
   sem := by
     intro W P C Q c t hc' ht hn m hc hw hp
-    obtain ⟨v, m₁, f₁, hc₁, hw₁, hq₁⟩ := hc' m hc hw hp
+    obtain ⟨v, m₁, f₁, hc₁, hs₁, hw₁, hq₁⟩ := hc' m hc hw hp
     have hstep : Interp.stepFn (resume m (.if' c t none)) =
         .next (pushK [.ifK t none] (resume m c)) := rfl
     cases hv : v.truthy with
     | true =>
-      obtain ⟨w, m₂, f₂, hc₂, hw₂, hq₂⟩ := ht (idle m₁) hc₁ hw₁ ⟨v, hq₁, hv⟩
+      obtain ⟨w, m₂, f₂, hc₂, hs₂, hw₂, hq₂⟩ := ht (idle m₁) hc₁ hw₁ ⟨v, hq₁, hv⟩
       exact ⟨w, m₂, Finishes.step rfl hstep
         (Finishes.pushK _ (catchFree_ifK _ _) hc f₁ hc₁ (Finishes.step rfl (ifK_true hv) f₂)),
-        hc₂, hw₂, hq₂⟩
+        hc₂, hs₂.trans hs₁, hw₂, hq₂⟩
     | false =>
       exact ⟨.nil, _, Finishes.step rfl hstep
         (Finishes.pushK _ (catchFree_ifK _ _) hc f₁ hc₁
           (Finishes.step rfl (ifK_none hv) (Finishes.here rfl))),
-        hc₁, hw₁, hn _ ⟨v, hq₁, hv⟩⟩
+        hc₁, hs₁, hw₁, hn _ ⟨v, hq₁, hv⟩⟩
 
 end Books.ProgramLogic

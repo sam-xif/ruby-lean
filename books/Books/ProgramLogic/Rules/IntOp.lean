@@ -54,10 +54,10 @@ def int_binop : Rule where
     J W P (.send (some a) op [b] none) Q
   sem := by
     intro W P A B Q op f a b hop hb ha hbt hq m hc hw hp
-    obtain ⟨v, m₁, f₁, hc₁, hw₁, hA⟩ := ha m hc hw hp
-    obtain ⟨w, m₂, f₂, hc₂, hw₂, hB⟩ := hbt v (idle m₁) hc₁ hw₁ hA
+    obtain ⟨v, m₁, f₁, hc₁, hs₁, hw₁, hA⟩ := ha m hc hw hp
+    obtain ⟨w, m₂, f₂, hc₂, hs₂, hw₂, hB⟩ := hbt v (idle m₁) hc₁ hw₁ hA
     obtain ⟨x, y, rfl, rfl, hQ⟩ := hq _ _ _ hB
-    refine ⟨f x y, { m₂ with ctl := .value (f x y), kont := [] }, ?_, hc₂, hw₂, hQ⟩
+    refine ⟨f x y, { m₂ with ctl := .value (f x y), kont := [] }, ?_, hc₂, hs₂.trans hs₁, hw₂, hQ⟩
     refine Finishes.step rfl (send_step m a b op) ?_
     refine Finishes.pushK _ (catchFree_recvK _ _ _ _) hc f₁ hc₁ ?_
     refine Finishes.step
