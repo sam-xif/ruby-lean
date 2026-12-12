@@ -162,15 +162,20 @@ def _prove(contract, sentinels, sources, options, proofs, emit, cancel, client, 
                           f"for {d['args']}: CRuby {d['cruby']}, model {d['model']}",
                           tests=tests, **base)  # fmt: skip
 
+    failed = None
     for what, text in proofs:
         emit("phase", {"phase": "checking", "what": what})
         outcome = lean.check(h, text)
         emit("check", {"what": what, "ok": outcome.ok, "messages": outcome.messages[-3000:]})
         if outcome.ok:
             return _proved(h, text, outcome.audit, tests, base, f"{what} checks")
+        failed = (what, outcome.messages)
 
     if not options.agent:
-        detail = "no proof given checks" if proofs else "no proof given, and the agent is off"
+        if failed:
+            detail = f"{failed[0]} does not check:\n{failed[1][-3000:].strip()}"
+        else:
+            detail = "no proof given, and the agent is off"
         return Result(UNPROVED, detail, tests=tests, **base)
 
     from . import agent  # imported here so stating and testing need no SDK

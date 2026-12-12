@@ -13,7 +13,8 @@
     GET    /v1/jobs/{id}/contracts/{label}/transcript  the agent's conversation
     GET    /v1/proofs/{statement_hash}           a proof the server keeps
     GET    /v1/health                            the server's commit, toolchain and settings
-    GET    /, /snapshots/{id}                    the web page
+    GET    /v1/runtime                           the contracts runtime (runtime/contracts.rb)
+    GET    /, /snapshots/{id}, /playground       the web page
 
 With tokens configured every /v1 request needs `Authorization: Bearer <token>`;
 the page asks for a token and keeps it in the browser.
@@ -29,10 +30,12 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from ..paths import CONTRACTS
 from .service import Service
 from .store import BadRequest
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
+RUNTIME = os.path.join(CONTRACTS, "runtime", "contracts.rb")
 MAX_BODY = 32 << 20
 
 
@@ -55,6 +58,7 @@ class Handler(BaseHTTPRequestHandler):
 
     ROUTES = (
         ("GET", r"/v1/health", "health"),
+        ("GET", r"/v1/runtime", "runtime"),
         ("POST", r"/v1/snapshots", "post_snapshot"),
         ("GET", r"/v1/snapshots", "get_snapshots"),
         ("GET", r"/v1/snapshots/(?P<sid>[0-9a-f]+)", "get_snapshot"),
@@ -73,6 +77,7 @@ class Handler(BaseHTTPRequestHandler):
         ("GET", r"/v1/proofs/(?P<h>[0-9a-f]{64})", "get_proof"),
         ("GET", r"/", "page"),
         ("GET", r"/snapshots/(?P<sid>[0-9a-f]+)", "page"),
+        ("GET", r"/playground", "page"),
     )
 
     # ── dispatch ──────────────────────────────────────────────────────────────
@@ -163,6 +168,10 @@ class Handler(BaseHTTPRequestHandler):
         c = self.service.config
         self._json({"ok": True, **self.service.version, "agent": c.allow_agent,
                     "workers": c.workers, "max_turns": c.max_turns})  # fmt: skip
+
+    def runtime(self) -> None:
+        with open(RUNTIME, encoding="utf-8") as fh:
+            self._send(fh.read().encode(), "text/plain; charset=utf-8")
 
     def post_snapshot(self) -> None:
         snap = self.service.create_snapshot(self._body())

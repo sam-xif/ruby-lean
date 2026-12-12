@@ -159,18 +159,78 @@ instance of a class of the program; the postcondition then checks `is_a?`.
    Lean term with `bin/ruby-lean --lean-term`, replacing the placeholder
    literals that stood for the arguments by Lean variables.
 3. **Test** ([`prover/falsify.py`](prover/falsify.py)). Run the contract on
-   small arguments under CRuby and under the model. A counterexample ends the
-   attempt (the contract is false); a disagreement between the two is a bug in
-   the model and is reported as one.
+   small arguments on the model, the semantics the theorem is about. An input
+   the precondition accepts and the postcondition does not is a counterexample:
+   the contract is false, and no proof is attempted. With `--cruby` the
+   arguments also run under CRuby, and a disagreement between the two is
+   reported as a bug in the model; that runs the program for real, so it is for
+   code you trust.
 4. **Prove** ([`prover/agent.py`](prover/agent.py)). Re-check a proof saved by
    an earlier run, or one given with `--proof`. Otherwise run Claude with four
    tools — `run_lean` (elaborate scratch Lean after the statement),
    `check_proof`, `read_file` and `search` (both limited to the model, the
-   books and the docs) — until `check_proof` accepts. A proof may not contain
-   `sorry`, `native_decide`, `axiom` or other escapes, and its axioms are audited.
+   books and the docs) — until `check_proof` accepts.
+
+[`prover/pipeline.py`](prover/pipeline.py) does steps 2 to 4 for one contract;
+the command line and the server both run it.
+
+A proof may not contain `sorry`, `native_decide`, `axiom` or other escapes, and
+its axioms are audited. Nor may it, or the agent's scratch Lean, contain anything
+that runs code while Lean elaborates: `#eval`, `run_tac` and its kin, elaborators,
+simprocs, `initialize`, `IO` or the `Lean` namespace. `#contract_trace k m`
+([`Explore.lean`](Explore.lean)) shows a concrete run instead of
+`#eval Books.trace`. Every Lean run is limited in CPU time.
 
 Exit status: 0 every contract proved, 1 some contract not proved, 2 a contract
 is false or the model disagrees with CRuby, 3 the program was declined.
+
+## The server, its client and the playground
+
+`bin/contracts-server` proves contracts in programs sent to it over HTTP:
+
+```bash
+bin/contracts-server --data contracts-data              # http://127.0.0.1:8642/
+bin/contracts-client prove books/Books/Contracts --entry examples/arith/main.rb
+```
+
+The client uploads every `.rb` file under a directory as a **snapshot**, a set
+of files that never changes, named by a hash of their paths and contents. It
+then starts a **job** proving some or all of the snapshot's contracts and
+prints each step as it happens. Every file the entry loads must lie under the
+directory, the contracts runtime included.
+
+- **Jobs.** A job runs each contract through the pipeline: tests on the model,
+  then any proof sent with the job (`--proof Geometry.shift=shift.proof`) or
+  stored by the server, then, with `--agent` on a server started with
+  `--allow-agent`, Claude. Each step is stored as an event, so a client follows
+  a job by polling. `cancel` stops a job and kills its Lean processes. Work a
+  stopped server interrupted is queued again when it starts.
+- **Proofs are kept by statement.** A proved contract's proof is stored under a
+  hash of its Lean statement, which includes the exact programs. A later
+  contract that states the same theorem, in any snapshot, reuses it after
+  Lean checks it again.
+- **No uploaded code runs.** The extractor only parses, and with `--root`,
+  which the server passes, it refuses to load files outside the snapshot. The
+  tests run on the model, which is an interpreter written in Lean with no real
+  input or output. CRuby never runs on the server. Proofs may not contain
+  anything that runs code. A subprocess stopped by an outside signal is never
+  taken as a verdict, so a shutdown cannot make a contract false.
+- **Access.** The server listens on localhost unless given `--tokens FILE`
+  (`name token` per line); with tokens, every API request needs
+  `Authorization: Bearer <token>`. The agent uses the server's own Anthropic
+  credentials; clients send none.
+- **The page.** `/` lists the snapshots; `/snapshots/<id>` shows a snapshot's
+  contracts, how each argument is built, and its jobs, updating while they run,
+  with each contract's events, test results and proved Lean file. It can start
+  jobs too.
+- **The playground.** `/playground` is an editor for one Ruby file. Check uploads
+  it with the contracts runtime as a snapshot and shows each contract's
+  progress, counterexamples and Lean's messages, and takes a pasted proof for
+  any contract.
+
+The API (all JSON, under `/v1`) is listed at the top of
+[`prover/server/http.py`](prover/server/http.py), and
+[`prover/client.py`](prover/client.py) has a method for each endpoint.
 
 ## Credentials
 
@@ -193,6 +253,8 @@ python3 -m pytest books/Books/Contracts/prover/tests
 ```
 
 The Python tests use a scripted client in place of the API and do not run Lean.
+The server's tests run it over real HTTP, with the real extractor and a scripted
+prover.
 
 ## Limits
 

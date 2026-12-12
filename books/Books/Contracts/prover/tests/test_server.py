@@ -401,3 +401,10 @@ def test_event_lines():
     assert line("check", {"what": "x", "ok": False}) == "M.inc: x does not check"
     assert line("result", {"status": "proved", "detail": "ok\nmore"}) == "M.inc: PROVED: ok"
     assert line("stated", {}) is None
+
+
+def test_the_playground_and_the_runtime(server):
+    c, _, _ = server()
+    page = c._request("GET", "/playground", raw=True)
+    assert 'data-nav="playground"' in page
+    assert "ruby-lean: contracts-runtime" in c._request("GET", "/v1/runtime", raw=True)
