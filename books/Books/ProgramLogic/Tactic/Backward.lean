@@ -19,9 +19,15 @@ be in *backward form*:
   `P` is known, the entailment is a verification condition left to the user.
 
 Most rules are in backward form already, and their lemma here is the rule itself.
-`if_else`, `if_then` and `int_binop` name an in-between assertion that is not
-fixed by later premises, so their lemmas choose it: the condition's postcondition
-says what each branch needs, and the receiver's says what the argument needs.
+`if_else`, `if_then`, `int_binop` and `call` name an in-between assertion that
+is not fixed by later premises, so their lemmas choose it: the condition's
+postcondition says what each branch needs, and the receiver's says what the
+arguments need. An argument list (`ArgsJ`) is derived by its own two lemmas, one
+argument at a time.
+
+The facts the rules take from the world (`IntBinop`, `TopConst`) and a method's
+`Spec` are labelled `@[triple_fact]`: `derive_triple` applies a rule only if they
+are hypotheses.
 
 A new rule joins `derive_triple` by a lemma here tagged `@[triple_rule]`. Every
 lemma takes `Closed registry J`, so a derivation built by the tactic uses
@@ -30,6 +36,26 @@ registered rules only.
 set_option autoImplicit false
 namespace Books.ProgramLogic
 open RubyCore
+
+/-- What a call needs of its receiver `v` and arguments `vs`: the receiver is the
+    one the specification is about, the arguments meet its precondition, and its
+    postcondition gives `Q`. -/
+def CallThen (r : Value) (pre : List Value → Assn) (post : List Value → Post) (Q : Post)
+    (v : Value) : List Value → Assn := fun vs m =>
+  v = r ∧ pre vs m ∧ ∀ w m', post vs w m' → Q w m'
+
+/-! ## Argument lists, one argument at a time -/
+
+@[triple_rule] theorem back_args_nil {J : Judge} {W : Assn} {Q : List Value → Assn} :
+    ArgsJ J W (Q []) [] Q :=
+  .nil fun _ h => h
+
+@[triple_rule] theorem back_args_cons {J : Judge} {W : Assn} {P : Assn} {A : Post} {e : Expr}
+    {es : List Expr} {Q : List Value → Assn} (he : PlainArg e) (h : J W P e A)
+    (hs : ∀ v, ArgsJ J W (A v) es (fun vs => Q (v :: vs))) : ArgsJ J W P (e :: es) Q :=
+  .cons he h hs
+
+attribute [triple_fact] IntBinop TopConst Spec
 
 /-- What a branch needs, as the condition's postcondition. -/
 def Branches (Pt Pf : Assn) : Post := fun v m => (v.truthy = true → Pt m) ∧ (v.truthy = false → Pf m)
@@ -104,11 +130,23 @@ def OperandsThen (f : Int → Int → Value) (Q : Post) (v : Value) : Post := fu
     J W P (.send (some a) op [b] none) Q :=
   (hJ.rule int_binop) W P A (OperandsThen f Q) Q op f a b hop hb ha hb' (fun _ _ _ h => h)
 
+@[triple_rule] theorem back_const_top {Q : Post} {n : String} {v : Value}
+    (hn : TopConst W n v) : J W (fun m => TopLevel m ∧ Q v m) (.const n) Q :=
+  (hJ.rule const_top) W _ Q n v hn (fun _ h => h)
+
+@[triple_rule] theorem back_call {P : Assn} {A : Post} {Q : Post} {a : Expr} {meth : String}
+    {es : List Expr} {r : Value} {pre : List Value → Assn} {post : List Value → Post}
+    (hs : Spec W r meth pre post) (ha : J W P a A)
+    (hes : ∀ v, ArgsJ J W (A v) es (CallThen r pre post Q v)) :
+    J W P (.send (some a) meth es none) Q :=
+  (hJ.rule call) W P A (CallThen r pre post Q) Q a meth es r pre post hs ha hes
+    (fun _ _ _ h => h)
+
 end
 
 /-! ## Simp lemmas for the verification conditions -/
 
 attribute [triple_simp] getLocal_setLocal_ne getLocal_setLocal_self frameReady_setLocal
-  truthy_bool Branches OperandsThen ltV gtV leV geV eqV Value.int.injEq Value.bool.injEq
+  truthy_bool Branches OperandsThen CallThen ltV gtV leV geV eqV Value.int.injEq Value.bool.injEq
 
 end Books.ProgramLogic

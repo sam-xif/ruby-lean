@@ -18,12 +18,14 @@ context, the tactic:
    the same way. An entailment premise `∀ m, P m → …` whose `P` is still unknown is
    solved by taking `P` to be its right-hand side, so working backwards from `Q`
    fixes every assertion between statements;
-3. tries each side condition (`IntBinop W op f`, "binding a local keeps `W`",
+3. looks up each fact the lemma takes (`@[triple_fact]`: `IntBinop W op f`, a
+   method's `Spec`) among the hypotheses, and if one is missing tries the next
+   lemma. So `x < y` and `Foo.bar(y)` are told apart by what the context knows;
+4. tries each other side condition ("binding a local keeps `W`",
    `Closed R J`, `PlainArg b`) with `assumption`, `trivial`, and `solve_by_elim`
    over the terms given after `using`. While a goal still mentions an unknown it is
    tried with `assumption` alone, which fixes the unknown only from a hypothesis
-   that matches the goal (`hlt : IntBinop W "<" ltV` fixes `<`'s value). Goals are
-   retried until none closes.
+   that matches the goal. Goals are retried until none closes.
 
 What remains is returned as goals, beta-reduced: normally the single verification
 condition `∀ m, P m → wp m`, where `P` is the precondition the derivation started
@@ -37,9 +39,17 @@ set_option autoImplicit false
 namespace Books.ProgramLogic.DeriveTriple
 open Lean Meta Elab Tactic
 
-/-- `t` is a judgment `J W P e Q` about the judgment variable `J`. -/
+/-- `t` is a judgment about the judgment variable `J`: `J W P e Q` itself, or a
+    judgment built from it such as `ArgsJ J W P es Q`, whose first argument is `J`. -/
 def isJudgment (J : FVarId) (t : Expr) : Bool :=
-  t.getAppFn.isFVarOf J && t.getAppNumArgs == 4
+  (t.getAppFn.isFVarOf J && t.getAppNumArgs == 4) ||
+    (t.getAppFn.isConst && t.getAppNumArgs ≥ 1 && (t.getArg! 0).isFVarOf J)
+
+/-- `t` is a fact labelled `@[triple_fact]`. -/
+def isFact (facts : Array Name) (t : Expr) : Bool :=
+  match t.getAppFn.constName? with
+  | some c => facts.contains c
+  | none => false
 
 /-- Close `g`, whose last introduced hypothesis is `h`, by `h`, if the two unify
     without unfolding anything. This is how an unknown precondition is solved. -/
@@ -52,7 +62,8 @@ def closeByPremise (g : MVarId) (h : FVarId) : MetaM Bool := g.withContext do
   return false
 
 /-- Derive the judgment goal `g` backwards with `rules`, returning the goals left. -/
-partial def derive (J : FVarId) (rules : Array Name) (g : MVarId) : MetaM (Array MVarId) := do
+partial def derive (J : FVarId) (rules facts : Array Name) (g : MVarId) :
+    MetaM (Array MVarId) := do
   if ← g.isAssigned then return #[]
   let s₀ ← saveState
   let (hs, g') ← g.intros
@@ -67,10 +78,13 @@ partial def derive (J : FVarId) (rules : Array Name) (g : MVarId) : MetaM (Array
     let s ← saveState
     try
       let gs ← g'.apply (← mkConstWithFreshMVarLevels r)
+      -- a fact must be a hypothesis, or the rule does not apply
+      for sub in gs do
+        if isFact facts (← instantiateMVars (← sub.getType)) then sub.assumption
       let mut left := #[]
       for sub in gs.reverse do
         -- unknown assertions are assigned by the premises, not derived
-        if ← isProp (← sub.getType) then left := left ++ (← derive J rules sub)
+        if ← isProp (← sub.getType) then left := left ++ (← derive J rules facts sub)
       return left
     catch _ => s.restore
   return #[g']
@@ -88,7 +102,7 @@ syntax (name := deriveTriple) "derive_triple" (" using " term,+)? : tactic
     else pure g
   let some J := (← instantiateMVars (← g.getType)).getAppFn.fvarId?
     | throwError "derive_triple: the goal is not a judgment `J W P e Q` or `Derivable …`"
-  let left ← derive J (← labelled `triple_rule) g
+  let left ← derive J (← labelled `triple_rule) (← labelled `triple_fact) g
   let args : Array (TSyntax ``Lean.Parser.Tactic.SolveByElim.arg) := ts.map (⟨·.raw⟩)
   let disch ← `(tactic| first
     | assumption

@@ -34,9 +34,9 @@ theorem catchFree_argsK (recv : Value) (site : SendSite) (op : String) (acc : Li
     CatchFree [Kont.argsK recv site op acc rest blk] := by
   intro k hk; simp only [List.mem_singleton] at hk; subst hk; rfl
 
-theorem send_step (m : Machine) (a b : Expr) (op : String) :
-    Interp.stepFn (resume m (.send (some a) op [b] none)) =
-      .next (pushK [.recvK op [b] .none (siteOf a)] (resume m a)) := by
+theorem send_step (m : Machine) (a : Expr) (op : String) (es : List Expr) :
+    Interp.stepFn (resume m (.send (some a) op es none)) =
+      .next (pushK [.recvK op es .none (siteOf a)] (resume m a)) := by
   cases a <;> rfl
 
 theorem startArgs_plain (m : Machine) (recv : Value) (site : SendSite) (op : String)
@@ -58,7 +58,7 @@ def int_binop : Rule where
     obtain ⟨w, m₂, f₂, hc₂, hs₂, hw₂, hB⟩ := hbt v (idle m₁) hc₁ hw₁ hA
     obtain ⟨x, y, rfl, rfl, hQ⟩ := hq _ _ _ hB
     refine ⟨f x y, { m₂ with ctl := .value (f x y), kont := [] }, ?_, hc₂, hs₂.trans hs₁, hw₂, hQ⟩
-    refine Finishes.step rfl (send_step m a b op) ?_
+    refine Finishes.step rfl (send_step m a op [b]) ?_
     refine Finishes.pushK _ (catchFree_recvK _ _ _ _) hc f₁ hc₁ ?_
     refine Finishes.step
       (m₁ := pushK [.argsK (.int x) (siteOf a) op [] [] .none] (resume m₁ b)) rfl

@@ -11,6 +11,8 @@ The facts about `Finishes` that the rules' soundness proofs are built from:
   answer point, and one that takes an ordinary step first;
 * `Finishes.pushK`: a run under extra continuation frames is the run alone, then
   its value delivered to those frames. This is what makes the rules compositional;
+* `StepFinishes`: a step's result finishes, for a step such as a dispatch that is
+  given as a function returning a `StepResult`;
 * `Finishes.returns`: a value answer is a normal termination, `Books.Returns`.
 -/
 set_option autoImplicit false
@@ -58,6 +60,10 @@ theorem Finishes.pushK (K : List Kont) (hK : CatchFree K) {m m₁ m₂ : Machine
   rw [runA_pushK K hK (f₁ + f₂) m hm (fun a n rest h => by rw [e₁'] at h; cases h; exact hc₁),
     e₁']
   exact e₂'
+
+/-- A step that answers `a` at `m'`: the machine it steps to finishes there. -/
+def StepFinishes (r : RubyCore.StepResult) (a : Answer) (m' : Machine) : Prop :=
+  ∃ m₁, r = .next m₁ ∧ Finishes m₁ a m'
 
 /-- A value answer reached from an empty continuation is a normal termination. -/
 theorem Finishes.returns {m m' : Machine} {v : Value} (h : Finishes m (.val v) m') :
