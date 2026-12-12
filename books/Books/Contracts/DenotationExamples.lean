@@ -45,15 +45,9 @@ def defs : Expr :=
            [RubyCore.Expr.var (RubyCore.VarKind.lvar) "x"] none)])
 
 /-- The program's machine, once its definitions have run. -/
-def m₀ : Machine := (outcome (after 17 (start defs))).2
+def m₀ : Machine := finished 100000 defs
 
-/-- `m₀` is where the definitions finish: the program runs, from the booted machine, to it. -/
-theorem defs_run : Runs defs (.sym "add") m₀ := by
-  have h := Runs.of_outcome (p := defs) (k := 17) (m₁ := after 17 (start defs))
-    (by kernel_rfl) (by kernel_rfl)
-  have hv : (outcome (after 17 (start defs))).1 = .sym "add" := by kernel_rfl
-  rw [hv] at h
-  exact h
+#guard finishes 100000 defs
 
 /-- The contract's world: the program's machine, the array argument holding `xs`, then
 any objects `rest`. -/
@@ -62,7 +56,7 @@ def W (xs : Array Value) (rest : List RubyCore.Object) : Machine := world m₀ [
 def A : Value := slot m₀ 0
 /-- `Sorting.meth(a)`, called in the world. -/
 def call1 (meth : String) (xs : Array Value) (rest : List RubyCore.Object) : Machine :=
-  bindIn (W xs rest) [argName 0] [A] (callExpr "Sorting" meth 1)
+  bindIn (W xs rest) (argNames 1) [A] (callExpr "Sorting" meth 1)
 
 /-! ## `ident`: returns its argument
 
@@ -76,8 +70,9 @@ def identPost : Expr := .send (some (.var .lvar "r")) "equal?" [.var .lvar "a"] 
 
 /-- The contract, for every array of integers in the world. -/
 def IdentStatement : Prop :=
-  Denotation.Holds (fun i : Array Value × List RubyCore.Object => W i.1 i.2) (fun _ => [A])
-    [.arrayOf .int] (.arrayOf .int) "Sorting" "ident" ["a"] .tru ["a", "r"] identPost
+  ∀ (xs : Array Value) (rest : List RubyCore.Object),
+    HoldsAt (W xs rest) [A] [.arrayOf .int] (.arrayOf .int) (callExpr "Sorting" "ident" 1)
+      ["a"] .tru ["a", "r"] identPost
 
 abbrev IC (ns : List Int) (rest : List RubyCore.Object) : Machine :=
   call1 "ident" (ns.map Value.int).toArray rest
@@ -105,7 +100,7 @@ theorem ip0_value (ns : List Int) (rest : List RubyCore.Object) :
 
 /-- **`Sorting.ident` meets its contract**, for every array of integers. -/
 theorem ident_holds : IdentStatement := by
-  rintro ⟨xs, rest⟩ ⟨hxs, -⟩ -
+  rintro xs rest ⟨hxs, -⟩ -
   obtain ⟨ns, rfl⟩ := den_int_array m₀ xs rest hxs
   refine ⟨_, _, returns_of_outcome (i0 ns rest) (i0_done ns rest), ?_, ?_⟩
   · rw [i0_value]; exact den_of_ints ns (i0_elems ns rest)
@@ -124,8 +119,9 @@ def sizePost : Expr :=
   .send (some (.var .lvar "r")) "==" [.send (some (.var .lvar "a")) "length" [] none] none
 
 def SizeStatement : Prop :=
-  Denotation.Holds (fun i : Array Value × List RubyCore.Object => W i.1 i.2) (fun _ => [A])
-    [.arrayOf .int] .int "Sorting" "size" ["a"] .tru ["a", "r"] sizePost
+  ∀ (xs : Array Value) (rest : List RubyCore.Object),
+    HoldsAt (W xs rest) [A] [.arrayOf .int] .int (callExpr "Sorting" "size" 1)
+      ["a"] .tru ["a", "r"] sizePost
 
 abbrev SC (ns : List Int) (rest : List RubyCore.Object) : Machine :=
   call1 "size" (ns.map Value.int).toArray rest
@@ -153,7 +149,7 @@ theorem sp0_value (ns : List Int) (rest : List RubyCore.Object) :
 
 /-- **`Sorting.size` meets its contract**, for every array of integers. -/
 theorem size_holds : SizeStatement := by
-  rintro ⟨xs, rest⟩ ⟨hxs, -⟩ -
+  rintro xs rest ⟨hxs, -⟩ -
   obtain ⟨ns, rfl⟩ := den_int_array m₀ xs rest hxs
   refine ⟨_, _, returns_of_outcome (s0 ns rest) (s0_done ns rest), ?_, ?_⟩
   · rw [s0_value]; exact den_int _
@@ -178,12 +174,12 @@ def addPost : Expr :=
       (some (.var .lvar "__dt_t1"))]
 
 def AddStatement : Prop :=
-  Denotation.Holds (fun i : Array Value × List RubyCore.Object × Value => W i.1 i.2.1)
-    (fun i => [A, i.2.2])
-    [.arrayOf .int, .int] (.arrayOf .int) "Sorting" "add" ["a", "x"] .tru ["a", "x", "r"] addPost
+  ∀ (xs : Array Value) (x : Value) (rest : List RubyCore.Object),
+    HoldsAt (W xs rest) [A, x] [.arrayOf .int, .int] (.arrayOf .int) (callExpr "Sorting" "add" 2)
+      ["a", "x"] .tru ["a", "x", "r"] addPost
 
 abbrev AC (ns : List Int) (rest : List RubyCore.Object) (n : Int) : Machine :=
-  bindIn (W (ns.map Value.int).toArray rest) [argName 0, argName 1] [A, .int n]
+  bindIn (W (ns.map Value.int).toArray rest) (argNames 2) [A, .int n]
     (callExpr "Sorting" "add" 2)
 
 abbrev AP (ns : List Int) (rest : List RubyCore.Object) (n : Int) : Machine :=
@@ -227,7 +223,7 @@ theorem aq0_value (ns : List Int) (rest : List RubyCore.Object) (n : Int) :
 
 /-- **`Sorting.add` meets its contract**, for every array of integers and integer. -/
 theorem add_holds : AddStatement := by
-  rintro ⟨xs, rest, x⟩ ⟨hxs, hx, -⟩ -
+  rintro xs x rest ⟨hxs, hx, -⟩ -
   obtain ⟨ns, rfl⟩ := den_int_array m₀ xs rest hxs
   obtain ⟨n, rfl⟩ : ∃ n, x = .int n := by
     cases x <;> simp_all [denM, Checker.Soundness.isIntV]

@@ -89,16 +89,20 @@ def bindIn (m : Machine) (names : List String) (args : List Value) (body : Expr)
 the program's own names. -/
 def argName (i : Nat) : String := s!"__contract_a{i}"
 
-/-- The call: `Owner.meth(a₀, …)`, with each argument read from its local. -/
-def callExpr (owner meth : String) (n : Nat) : Expr :=
-  .send (some (.const owner)) meth ((List.range n).map (fun i => .var .lvar (argName i))) none
+/-- The locals a call's arguments are bound to. -/
+def argNames (n : Nat) : List String := (List.range n).map argName
 
-/-- **The call returns `v`, leaving `m'`**: `Owner.meth(args…)`, run in `m`, terminates
-normally. -/
-def CallReturns (m : Machine) (owner meth : String) (args : List Value) (v : Value)
-    (m' : Machine) : Prop :=
-  Books.Returns (bindIn m ((List.range args.length).map argName) args
-    (callExpr owner meth args.length)) v m'
+/-- `Owner.meth(a₀, …)`, with each argument read from its local. A generated statement
+takes its call from the desugarer instead; this is the same term for a plain constant
+`Owner`. -/
+def callExpr (owner meth : String) (n : Nat) : Expr :=
+  .send (some (.const owner)) meth ((argNames n).map (fun x => .var .lvar x)) none
+
+/-- **The call returns `v`, leaving `m'`**: `call`, run in `m` with `args` bound to
+`argNames`, terminates normally. -/
+def CallReturns (m : Machine) (call : Expr) (args : List Value) (v : Value) (m' : Machine) :
+    Prop :=
+  Books.Returns (bindIn m (argNames args.length) args call) v m'
 
 /-- **A condition accepts at `m`**: its body, run in `m` with its block parameters bound
 to `args`, terminates normally with a truthy value. -/
@@ -111,21 +115,40 @@ def Typed (m : Machine) : List Checker.Ty → List Value → Prop
   | τ :: τs, a :: as => denM τ m a ∧ Typed m τs as
   | _, _ => False
 
-/-- **A contract holds.** For every point `i` of the contract's world, whose machine is
-`world i` and whose arguments are `args i`: if each argument is a value of its `sig` type
-and the precondition accepts, then the call returns a value of the return type, and the
-postcondition, run in the machine the call left with the arguments and the result bound,
-accepts.
+/-- **A contract holds at machine `m` for arguments `args`.** If each argument is a value
+of its `sig` type and the precondition accepts, then the call returns a value of the
+return type, and the postcondition, run in the machine the call left with the arguments
+and the result bound, accepts. A contract's statement says this for every machine of
+its world. -/
+def HoldsAt (m : Machine) (args : List Value) (params : List Checker.Ty) (ret : Checker.Ty)
+    (call : Expr) (preParams : List String) (pre : Expr) (postParams : List String)
+    (post : Expr) : Prop :=
+  Typed m params args → AcceptsAt m preParams args pre →
+    ∃ v m', CallReturns m call args v m' ∧ denM ret m' v ∧ AcceptsAt m' postParams (args ++ [v]) post
 
-`i` is whatever the world is built from: the unknown arrays, the unknown objects after
-them, and any immediate arguments. -/
-def Holds {ι : Type} (world : ι → Machine) (args : ι → List Value)
-    (params : List Checker.Ty) (ret : Checker.Ty) (owner meth : String)
-    (preParams : List String) (pre : Expr) (postParams : List String) (post : Expr) : Prop :=
-  ∀ i, Typed (world i) params (args i) →
-    AcceptsAt (world i) preParams (args i) pre →
-    ∃ v m', CallReturns (world i) owner meth (args i) v m' ∧ denM ret m' v ∧
-      AcceptsAt m' postParams (args i ++ [v]) post
+/-! ## Terms from programs
+
+A condition's body is stated from a whole program the desugarer reads, `x = nil` for
+each of its parameters and then the body, so that the desugarer reads the parameters as
+locals. `body n` drops the `n` assignments again. -/
+
+/-- `e` without its first `n` statements. -/
+def body (n : Nat) : Expr → Expr
+  | .seq es => match es.drop n with
+    | [e] => e
+    | es => .seq es
+  | e => e
+
+/-- The machine the program `p` finishes in, from the booted machine, within `fuel`
+transitions; `default` if it does not finish. -/
+def finished (fuel : Nat) (p : Expr) : Machine := (outcome (walk fuel 0 (start p)).2).2
+
+/-- Does `p` finish normally within `fuel` transitions? A statement checks this of its
+definitions, so that its world is not built from `default`. -/
+def finishes (fuel : Nat) (p : Expr) : Bool :=
+  match stepFn (walk fuel 0 (start p)).2 with
+  | .done _ _ => true
+  | _ => false
 
 /-! ## The world's arrays -/
 
@@ -186,13 +209,6 @@ theorem den_of_ints {m : Machine} {v : Value} (ns : List Int)
 theorem den_int {m : Machine} (n : Int) : denM .int m (.int n) := by simp [denM, isIntV]
 
 /-! ## Establishing runs -/
-
-/-- The usual way to establish a normal termination: the kernel runs `k` transitions,
-and the next one finishes. -/
-theorem returns_of_outcome {m : Machine} {k : Nat} (hk : stepN k m = some (after k m))
-    (hd : stepFn (after k m) = .done (outcome (after k m)).1 (outcome (after k m)).2) :
-    Books.Returns m (outcome (after k m)).1 (outcome (after k m)).2 :=
-  Contracts.returns_of_outcome hk hd
 
 /-- `m`, holding the value `v` in place of whatever it held. -/
 def withValue (m : Machine) (v : Value) : Machine := { m with ctl := .value v }
