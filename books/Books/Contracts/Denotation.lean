@@ -208,6 +208,80 @@ theorem den_of_ints {m : Machine} {v : Value} (ns : List Int)
 /-- An integer is an `Integer` at every machine. -/
 theorem den_int {m : Machine} (n : Int) : denM .int m (.int n) := by simp [denM, isIntV]
 
+/-- A value of a union type has one of its two types. `denM` is defined by mutual
+recursion, so `left` and `right` do not see through it; rewrite with this first. -/
+theorem den_union {σ τ : Checker.Ty} {m : Machine} {v : Value} :
+    denM (.union σ τ) m v ↔ denM σ m v ∨ denM τ m v := by
+  simp only [denM]
+
+/-- A value of a `T.nilable` type is `nil` or has the inner type. -/
+theorem den_nilable {τ : Checker.Ty} {m : Machine} {v : Value} :
+    denM (.nilable τ) m v ↔ v = .nil ∨ denM τ m v := by
+  simp only [denM]
+  cases v <;> simp [isNilV]
+
+/-! ## Objects the method creates
+
+An object a method creates, such as a String literal it returns, is allocated at the
+heap's next free id. In a world with an unknown `rest`, that id is
+`m₀.heap.objs.size + arrays + rest.length`, which the kernel cannot compute, so it cannot
+read the object back. These lemmas read it back from `Heap.alloc` instead: state the
+call's heap as `(h.alloc o).2` and its result as `.ref (h.alloc o).1` (each by
+`kernel_rfl`, with `h` the heap before the allocation), then rewrite. -/
+
+/-- An allocated object reads back as itself. -/
+theorem get_alloc (h : Heap) (o : RubyCore.Object) : (h.alloc o).2.get (h.alloc o).1 = o := by
+  simp [Heap.alloc, Heap.get]
+
+/-- `is_a?` of an allocated object, by its class alone. The right side no longer reads the
+new id, so the kernel can evaluate it (`kernel_rfl`) when the class hierarchy is in the
+known part of the heap. -/
+theorem isAName_alloc (h : Heap) (o : RubyCore.Object) (n : String) :
+    isAName (h.alloc o).2 (.ref (h.alloc o).1) n =
+      match classNamed? (h.alloc o).2 n with
+      | some k => (ancestors (h.alloc o).2 (o.eigen.getD o.klass)).contains k
+      | none => false := by
+  simp only [isAName, isA, classOf, get_alloc]
+  cases o.eigen <;> rfl
+
+/-! ## Comparing an array with itself
+
+`a == a` on an Array goes through `Builtins.run`'s gates first: a check for byte strings
+and one for Complex values that could hide a user `==`, each of which reads every element.
+For an array of unknown length the kernel cannot finish those reads. -/
+
+/-- No element of an array of Integers is a Complex value. -/
+theorem complexEqualityImpure_ints (h : Heap) (k : Nat) (ns : List Int) :
+    (ns.map Value.int).toArray.any (Builtins.complexEqualityImpure h (k + 1)) = false := by
+  have e : ∀ n : Int, Builtins.complexEqualityImpure h (k + 1) (.int n) = false := fun _ => rfl
+  simp [List.any_map, Function.comp_def, e]
+
+/-- **An array of Integers is `==` to itself**, at any machine and any length. Use it when a
+run stops at the `Array#==` builtin (`stepFn` of that machine reduces to a `Builtins.run
+"Array#==" …` application). -/
+theorem array_eq_self (m : Machine) (i : Nat) (ns : List Int)
+    (hp : (m.heap.get i).payload = .arr (ns.map Value.int).toArray) :
+    Builtins.run "Array#==" (.ref i) [.ref i] m = .ok (.bool true) m := by
+  have hu : Builtins.unrepresentableByteStr m.heap (.ref i) = false := by
+    simp [Builtins.unrepresentableByteStr, Builtins.strPayload?, hp]
+  have hc : Builtins.complexEqualityImpure m.heap 100 (.ref i) = false := by
+    simp only [Builtins.complexEqualityImpure, hp]; exact complexEqualityImpure_ints _ _ _
+  have hd : Builtins.runObjects "Array#==" (.ref i) [.ref i] m =
+      Builtins.runCollections "Array#==" (.ref i) [.ref i] m := by kernel_rfl
+  have hv : valueEq m.heap (.ref i) (.ref i) = true := by
+    simp [valueEq, reprFuel, valueEqFuel, complexPayload?, rationalPayload?, hp]
+  have hcol : Builtins.runCollections "Array#==" (.ref i) [.ref i] m =
+      match Builtins.arrPayload? m.heap (.ref i), Builtins.arrPayload? m.heap (.ref i) with
+      | some _, some _ => .ok (.bool (valueEq m.heap (.ref i) (.ref i))) m
+      | _, _ => .ok (.bool false) m := by kernel_rfl
+  simp only [Builtins.run, List.any_cons, List.any_nil, hu, hc, Bool.or_false, Bool.and_false,
+    if_false, Bool.false_eq_true, hd, hcol]
+  simp only [Builtins.arrPayload?, hp, hv]
+  have hz : Builtins.zeroArgBids.contains "Array#==" = false := by decide
+  have hdup : (Builtins.dupBids.contains "Array#==" || Builtins.cloneBids.contains "Array#==") =
+      false := by decide
+  simp only [hz, hdup, Bool.false_and, Bool.false_eq_true, if_false]
+
 /-! ## Establishing runs -/
 
 /-- `m`, holding the value `v` in place of whatever it held. -/

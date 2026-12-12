@@ -297,6 +297,16 @@ The way to prove one:
   sample, so the symbolic runs may stop sooner than they say.
 * Anything that walks the whole array (a loop, `each`, `sort`) needs induction on
   `ns`; the kernel cannot run it for an unknown list.
+* A union or nilable return type: `rw [den_union]` (or `den_nilable`) before
+  `left`/`right`; `denM` does not unfold by itself.
+* An object the method creates (a String literal it returns, a new Array) sits at
+  an id past `rest`, which the kernel cannot compute. State the result as
+  `.ref (h.alloc o).1` and the heap as `(h.alloc o).2` by `kernel_rfl`, with `h`
+  the heap just before the allocation, then use `get_alloc` or `isAName_alloc`
+  (for `.cls`), and finish with `kernel_rfl`.
+* `a == a` on an Array argument: when the run stops at `Builtins.run "Array#=="`,
+  `array_eq_self` gives the result; its hypothesis, the array's payload, is a
+  `kernel_rfl` lemma.
 
 `Books/Contracts/DenotationExamples.lean` proves three such contracts. The proof
 accepted for
