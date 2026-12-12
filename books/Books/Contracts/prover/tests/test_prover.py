@@ -12,7 +12,7 @@ from types import SimpleNamespace as NS
 from unittest import mock
 
 import pytest
-from prover import agent, cli, falsify, lean
+from prover import agent, cli, falsify, lean, pipeline
 
 S = [7000000000000000000000000001 + i * 1000000 for i in range(16)]
 AUDIT = (
@@ -145,6 +145,70 @@ def test_header_with_string_and_class_arguments():
     assert "* `p` is `Point.new(p_x, p_y)`" in hd.text
     assert "sig { params(p: Point, s: String).returns(Integer) }" in hd.text
     assert "(fun (a : Int × Int × String) => pre a.1 a.2.1 a.2.2)" in hd.text
+
+
+def array_contract():
+    leaves = [
+        {"name": "arr", "type": "IntArray", "sentinel": str(S[0])},
+        {"name": "rest", "type": "Int", "sentinel": str(S[1])},
+    ]
+    typed = {
+        "arguments": ["(.arrayOf .int)", ".int"],
+        "returns": "(.arrayOf .int)",
+        "definitions": "module Lists\nend\n",
+        "pre_params": ["arr", "rest"],
+        "pre_program": "arr = nil\nrest = nil\n(true\n)\n",
+        "post_params": ["a", "x", "r"],
+        "post_program": "a = nil\nx = nil\nr = nil\n(r.equal?(a)\n)\n",
+        "call_program": "__contract_a0 = nil\n__contract_a1 = nil\n(Lists.add(__contract_a0, __contract_a1)\n)\n",
+    }
+    return contract(
+        owner="Lists", method="add", params=["arr", "rest"],
+        types=["T::Array[Integer]", "Integer"], returns="T::Array[Integer]",
+        leaves=leaves, arguments=["arr", "rest"], typed=typed,
+    )  # fmt: skip
+
+
+def test_typed_header():
+    hd = header(array_contract(), "RubyCore.Expr.nil")
+    assert hd.typed
+    assert hd.name == "ListsAdd"
+    # `rest` names the objects after the arrays, so the argument is renamed.
+    assert hd.params == ["arr", "rest_arg"]
+    assert "import Books.Contracts.Denotation" in hd.text
+    assert (
+        "∀ (arr : Array Value) (rest_arg : Value) (rest : List RubyCore.Object),\n"
+        "    HoldsAt (world m₀ [arr] rest) [slot m₀ 0, rest_arg] [(.arrayOf .int), .int] "
+        "(.arrayOf .int) call\n"
+        '      ["arr", "rest"] pre ["a", "x", "r"] post'
+    ) in hd.text
+    assert "def post : Expr := body 3 postProgram" in hd.text
+    assert "def call : Expr := body 2 callProgram" in hd.text
+    assert "#guard finishes 100000 defs" in hd.text
+    for k in ("defs", "preProgram", "postProgram", "callProgram"):
+        assert f'#guard exports "{{\\"v\\":1}}" {k}' in hd.text
+
+
+def test_typed_surveys():
+    hd = header(array_contract(), "RubyCore.Expr.nil")
+    pre, call, post = pipeline.typed_surveys(hd)
+    world = "world m₀ [#[.int 1, .int 2]] []"
+    assert (
+        pre == f'#kernel_steps 20000 (bindIn ({world}) ["arr", "rest"] [slot m₀ 0, .int 1] pre)\n'
+    )
+    assert call == f"#kernel_steps 20000 (bindIn ({world}) (argNames 2) [slot m₀ 0, .int 1] call)\n"
+    assert '["a", "x", "r"] ([slot m₀ 0, .int 1] ++ [(outcome' in post
+
+
+def test_array_inputs():
+    cases = falsify.inputs(["IntArray", "Int"], 12)
+    assert cases[0] == ([], 0)
+    assert all(isinstance(a, list) for a, _ in cases)
+    program = f"a = [{S[0]}]\nx = {S[1]}\n"
+    assert (
+        falsify.instantiate(program, [str(S[0]), str(S[1])], ([3, -1], 2)) == "a = [3, -1]\nx = 2\n"
+    )
+    assert falsify.instantiate(program, [str(S[0]), str(S[1])], ([], 2)) == "a = []\nx = 2\n"
 
 
 def test_binders_and_string_abstraction():

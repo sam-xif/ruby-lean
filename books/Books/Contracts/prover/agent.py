@@ -228,7 +228,8 @@ Work in small checked steps: state a few segment theorems, run them with
 takes tens of seconds; batch what you can. `abbrev` names for the machines keep
 statements short. `set_option maxRecDepth` and `maxHeartbeats` are already set.
 Prove `post` and the frame as two theorems and combine them:
-`theorem proof : Statement := fun a b _ => ⟨post_ok a b, frame a b⟩`.
+`theorem proof : Statement := fun a b _ => ⟨post_ok a b, frame a b⟩`. (A
+contract with an Array argument or result has no frame; see its section below.)
 When `check_proof` answers `ACCEPTED` you are done.
 
 ## Contract.lean (the library; already imported)
@@ -265,6 +266,55 @@ The accepted proof:
 {between}
 ```
 
+## Contracts with an Array argument or result
+
+A contract whose `sig` has a `T::Array[Integer]` argument or result is stated
+differently: its header imports `Books.Contracts.Denotation`, and its `Statement`
+is `∀ (xs : Array Value) (x : Value) … (rest : List RubyCore.Object), HoldsAt …`.
+The arguments are values in a machine of the contract's world, not built by a
+program, and the postcondition runs in the machine the call left. The library:
+
+```lean
+{denotation}
+```
+
+The way to prove one:
+
+* `rintro` the arguments, `rest`, the `Typed` hypothesis (`⟨hxs, hx, -⟩`) and the
+  precondition's acceptance.
+* `obtain ⟨ns, rfl⟩ := den_int_array m₀ xs rest hxs` turns an array argument into
+  `(ns.map Value.int).toArray` with `ns : List Int`; for an Integer argument
+  `cases x <;> simp_all [denM, Checker.Soundness.isIntV]` gives `.int n`. After
+  that the kernel evaluates with `ns`, `n` and `rest` unknown. (`den_int_array` is
+  for the first array argument; for a later one, unfold `denM` and use
+  `world_slot` and `ints_of_den`.)
+* The call: `returns_of_outcome` with `kernel_rfl` step theorems, as below. The
+  return type: `den_int` for an Integer; `den_of_ints` with a `kernel_rfl` lemma
+  giving `arrElems?` of the result for an Array.
+* Where the kernel stops because a value depends on an array's unknown length
+  (its last element, its size compared with a number), prove what the value is and
+  carry on with `returns_of_value`. The first-look surveys run on one concrete
+  sample, so the symbolic runs may stop sooner than they say.
+* Anything that walks the whole array (a loop, `each`, `sort`) needs induction on
+  `ns`; the kernel cannot run it for an unknown list.
+
+`Books/Contracts/DenotationExamples.lean` proves three such contracts. The proof
+accepted for
+
+```ruby
+sig {{ params(arr: T::Array[Integer], x: Integer).returns(T::Array[Integer]) }}
+post {{ |a, x, r| r.equal?(a) && a.last == x }}
+def self.add(arr, x)
+  arr.push(x)
+end
+```
+
+is
+
+```lean
+{add}
+```
+
 ## A worked loop proof (not in contract form)
 
 `Books/FastPower/Fast/Proof.lean` proves a squaring loop correct with an
@@ -290,6 +340,8 @@ def system_prompt() -> str:
         invariant=_read("books/Books/Lib/Invariant.lean"),
         between=_read("books/Books/Contracts/prover/examples/between.proof"),
         fast=_read("books/Books/FastPower/Fast/Proof.lean"),
+        denotation=_read("books/Books/Contracts/Denotation.lean"),
+        add=_read("books/Books/Contracts/prover/examples/add.proof"),
     )
 
 

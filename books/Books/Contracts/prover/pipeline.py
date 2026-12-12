@@ -87,8 +87,13 @@ def statement_hash(h: lean.Header) -> str:
 def first_look(h: lean.Header) -> str:
     """Where each program first stops for the kernel: the agent's starting point.
     The three surveys run as separate Lean processes, at once."""
-    fn = f"fun {h.binder} => " if h.params else ""
-    codes = [f"#kernel_steps 20000 ({fn}start ({h.apply(p)}))\n" for p in ("pre", "post", "setup")]
+    if h.typed:
+        codes = typed_surveys(h)
+    else:
+        fn = f"fun {h.binder} => " if h.params else ""
+        codes = [
+            f"#kernel_steps 20000 ({fn}start ({h.apply(p)}))\n" for p in ("pre", "post", "setup")
+        ]
     event = lean.cancel_event()
 
     def survey(code: str) -> str:
@@ -101,6 +106,35 @@ def first_look(h: lean.Header) -> str:
         f"```lean\n{code}```\n\nanswered:\n\n```\n{out[:2000]}\n```"
         for code, out in zip(codes, outs, strict=True)
     )
+
+
+# The sample a typed survey runs on: each array argument holds these, each integer is 1.
+SURVEY_ARRAY = "#[.int 1, .int 2]"
+
+
+def typed_surveys(h: lean.Header) -> list[str]:
+    """For a typed statement: the precondition, the call, and the postcondition
+    after the call, on one sample in a world with nothing after the arrays. The
+    statement's own runs have unknown arrays, and may stop sooner."""
+    t = h.contract["typed"]
+    arrays = [ty for ty in h.types if ty == "Array Value"]
+    world = f"world m₀ [{', '.join(SURVEY_ARRAY for _ in arrays)}] []"
+    args, k = [], 0
+    for ty in h.types:
+        if ty == "Array Value":
+            args.append(f"slot m₀ {k}")
+            k += 1
+        else:
+            args.append(".int 1")
+    arglist = f"[{', '.join(args)}]"
+    pre = lean._strings(t["pre_params"])
+    post = lean._strings(t["post_params"])
+    called = f"(walk 20000 0 (bindIn ({world}) (argNames {len(args)}) {arglist} call)).2"
+    return [
+        f"#kernel_steps 20000 (bindIn ({world}) {pre} {arglist} pre)\n",
+        f"#kernel_steps 20000 (bindIn ({world}) (argNames {len(args)}) {arglist} call)\n",
+        f"#kernel_steps 20000 (bindIn (outcome {called}).2 {post} ({arglist} ++ [(outcome {called}).1]) post)\n",
+    ]
 
 
 def prove_contract(

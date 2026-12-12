@@ -29,7 +29,20 @@ POOL = [0, 1, -1, 2, -2, 3, 5, 7, 10, -10, 64, 100, -100, 999]
 # Strings: empty, one character, a space, a quote and a backslash, and longer.
 STRING_POOL = ["", "a", "ab", " ", "Ruby", 'q"\\', "hello world", "zz"]
 
-POOLS = {"Int": POOL, "String": STRING_POOL}
+# Arrays of Integers: empty, one element, sorted, reversed, with duplicates and negatives.
+INT_ARRAY_POOL = [
+    [],
+    [0],
+    [5],
+    [1, 2, 3],
+    [3, 2, 1],
+    [2, 2],
+    [-1, 0, 1],
+    [5, -3, 0, 7],
+    [1, 1, 2, 3, 5, 8],
+]
+
+POOLS = {"Int": POOL, "String": STRING_POOL, "IntArray": INT_ARRAY_POOL}
 
 CRUBY = (
     "src = $stdin.read\n"
@@ -53,13 +66,16 @@ def inputs(arity: int | list[str], limit: int, seed: int = 0) -> list[tuple]:
     if len(every) <= limit:
         return every
     head = list(itertools.product(*(p[:3] for p in pools)))
-    rest = [x for x in every if x not in set(head)]
+    rest = [x for x in every if x not in head]  # a list: an Array sample is not hashable
     random.Random(seed).shuffle(rest)
     return (head + rest)[:limit]
 
 
 def ruby_literal(value) -> str:
-    """`value` as Ruby source: an Integer, or a double-quoted String."""
+    """`value` as Ruby source: an Integer, a double-quoted String, or an Array's
+    elements (the program has the brackets around the sentinel)."""
+    if isinstance(value, list):
+        return ", ".join(str(v) for v in value)
     if isinstance(value, str):
         return json.dumps(value).replace("#", "\\#")
     return str(value)
@@ -70,7 +86,7 @@ def instantiate(program: str, sentinels: list, args: tuple) -> str:
         if isinstance(a, str):
             program = program.replace(f'"{s}"', ruby_literal(a))
         else:
-            program = program.replace(str(s), str(a))
+            program = program.replace(str(s), ruby_literal(a))
     return program
 
 

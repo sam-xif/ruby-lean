@@ -1,0 +1,49 @@
+/-! The call pushes onto the array; the postcondition's `a.last` is the pushed
+element, which the kernel cannot find in an array of unknown length. -/
+
+abbrev C (ns : List Int) (rest : List RubyCore.Object) (n : Int) : Machine :=
+  bindIn (world m₀ [(ns.map Value.int).toArray] rest) (argNames 2) [slot m₀ 0, .int n] call
+abbrev P (ns : List Int) (rest : List RubyCore.Object) (n : Int) : Machine :=
+  bindIn (outcome (after 13 (C ns rest n))).2 ["a", "x", "r"]
+    [slot m₀ 0, .int n, (outcome (after 13 (C ns rest n))).1] post
+abbrev Q (ns : List Int) (rest : List RubyCore.Object) (n : Int) : Machine :=
+  withValue (after 16 (P ns rest n)) (.int n)
+
+theorem c0 (ns : List Int) (rest : List RubyCore.Object) (n : Int) :
+    stepN 13 (C ns rest n) = some (after 13 (C ns rest n)) := by kernel_rfl
+theorem c0_done (ns : List Int) (rest : List RubyCore.Object) (n : Int) :
+    stepFn (after 13 (C ns rest n)) =
+      .done (outcome (after 13 (C ns rest n))).1 (outcome (after 13 (C ns rest n))).2 := by
+  kernel_rfl
+theorem c0_value (ns : List Int) (rest : List RubyCore.Object) (n : Int) :
+    (outcome (after 13 (C ns rest n))).1 = slot m₀ 0 := by kernel_rfl
+theorem c0_elems (ns : List Int) (rest : List RubyCore.Object) (n : Int) :
+    arrElems? (outcome (after 13 (C ns rest n))).2.heap (slot m₀ 0) =
+      some ((ns.map Value.int).toArray.push (.int n)) := by kernel_rfl
+
+theorem p0 (ns : List Int) (rest : List RubyCore.Object) (n : Int) :
+    stepN 16 (P ns rest n) = some (after 16 (P ns rest n)) := by kernel_rfl
+theorem p0_ctl (ns : List Int) (rest : List RubyCore.Object) (n : Int) :
+    (after 16 (P ns rest n)).ctl =
+      .value ((((ns.map Value.int).toArray.push (.int n)).back?).getD .nil) := by kernel_rfl
+theorem q0 (ns : List Int) (rest : List RubyCore.Object) (n : Int) :
+    stepN 4 (Q ns rest n) = some (after 4 (Q ns rest n)) := by kernel_rfl
+theorem q0_done (ns : List Int) (rest : List RubyCore.Object) (n : Int) :
+    stepFn (after 4 (Q ns rest n)) =
+      .done (outcome (after 4 (Q ns rest n))).1 (outcome (after 4 (Q ns rest n))).2 := by
+  kernel_rfl
+theorem q0_value (ns : List Int) (rest : List RubyCore.Object) (n : Int) :
+    (outcome (after 4 (Q ns rest n))).1 = .bool (n == n) := by kernel_rfl
+
+theorem proof : Statement := by
+  rintro arr x rest ⟨harr, hx, -⟩ -
+  obtain ⟨ns, rfl⟩ := den_int_array m₀ arr rest harr
+  obtain ⟨n, rfl⟩ : ∃ n, x = .int n := by
+    cases x <;> simp_all [denM, Checker.Soundness.isIntV]
+  refine ⟨_, _, returns_of_outcome (c0 ns rest n) (c0_done ns rest n), ?_, ?_⟩
+  · rw [c0_value]
+    exact den_of_ints (ns ++ [n]) (by rw [c0_elems]; simp)
+  · refine ⟨_, _, returns_of_value (p0 ns rest n) (p0_ctl ns rest n)
+      (by rw [Array.back?_push, Option.getD_some])
+      (returns_of_outcome (q0 ns rest n) (q0_done ns rest n)), ?_⟩
+    rw [q0_value, truthy_bool, beq_self_eq_true]
