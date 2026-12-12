@@ -122,13 +122,16 @@ contract's three programs with `derive_triple`.
 
 | Proof of `Lists.add`'s contract | Check time |
 |---|---|
-| [`Proved/ListsAdd.lean`](../Contracts/Proved/ListsAdd.lean): the programs run by `kernel_rfl` step theorems | 14.9 s |
-| `Examples/ListsAdd/World.lean`: the world's facts | 2.8 s |
-| `Examples/ListsAdd/Proof.lean`: the derivations and the bridge | 0.15 s |
+| [`Proved/ListsAdd.lean`](../Contracts/Proved/ListsAdd.lean): the programs run by `kernel_rfl` step theorems | 8.5 s |
+| `Examples/ListsAdd/World.lean`: the world's facts | 1.9 s |
+| `Examples/ListsAdd/Proof.lean`: the derivations and the bridge | 0.12 s |
 
-Times are `lake env lean` on the file, less the time to load its imports. Nearly
-all of the first is the kernel rebuilding `m₀` for each of the proof's nine
-`kernel_rfl` declarations.
+Times are `lake env lean` on the file, less the time to load its imports; the
+median of five runs. Both proofs build on the same header, whose `m₀` is the
+machine written out as a term and checked once against the definitions' run
+(`m₀_finished`, about 1.6 s, in the header). Each of the step theorems still
+takes 0.5 to 1.7 s, so `world_dispatch`'s grouping still pays: the kernel reduces
+the written-out `m₀` again in each declaration that runs the machine on it.
 
 ## Deriving a triple: `derive_triple`
 

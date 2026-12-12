@@ -161,20 +161,21 @@ argument's builtins (`push`, a reader such as `last`, `equal?`), described in
 Built: `Contract.lean` (`holdsAt_of_triples`), with the precondition and
 postcondition proved by the logic too, and `Examples/ListsAdd/`.
 
-What milestone 3 measured, and what follows from it: the kernel-stepping proof is
-slow because the kernel rebuilds `m₀` once per declaration that needs it, about
-1.5 s each, not because of the steps. The logic's proof needs `m₀` in one
-declaration (`world_dispatch`) and nowhere else, and takes about 3 s against 15 s.
-The derivations themselves are 0.15 s. Two things keep it that way, and a world
-for another program has to follow them:
+What milestone 3 measured, and what follows from it: the kernel reduces `m₀` again
+in every declaration that runs the machine on it. With `m₀` written out as a term
+(`Books/Contracts/MachineTerm.lean`) that costs 0.5 to 1.7 s per step theorem, and
+the kernel-stepping proof of `ListsAdd` takes 8.5 s. The logic's proof needs `m₀`
+in one declaration (`world_dispatch`) and nowhere else, and takes 2 s; the
+derivations themselves are 0.12 s. Two things keep it that way, and a world for
+another program has to follow them:
 
 - every fact that needs the kernel to evaluate `m₀` goes in the one declaration;
 - every lemma over those facts is proved for a variable heap or machine and only
   instantiated with `m₀`. A proof step that compares a closed term mentioning `m₀`
   (`m₀.heap.objs.size` against `slot m₀ 0`, say) makes the kernel evaluate it.
 
-The same grouping would speed up the existing kernel-stepping proofs, independently
-of the logic: `bin/prove-contracts` could ask for one conjunction of step facts.
+The same grouping would speed up the kernel-stepping proofs too, independently of
+the logic: `bin/prove-contracts` could ask for one conjunction of step facts.
 
 A world's facts are still written per program: the constant, the method's entry
 (with the frame the model builds, `methodFrame`), and one dispatch per builtin.
