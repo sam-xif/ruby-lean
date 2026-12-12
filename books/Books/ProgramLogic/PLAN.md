@@ -159,15 +159,14 @@ argument's builtins (`push`, a reader such as `last`, `equal?`), described in
 ### 6. From triples to the contract statement
 
 Built: `Contract.lean` (`holdsAt_of_triples`), with the precondition and
-postcondition proved by the logic too, and `Examples/ListsAdd/`.
+postcondition proved by the logic too, and two contracts proved through it
+(`Books/Contracts/Proved/ListsAdd.lean`, `ArithClamp.lean`).
 
 What milestone 3 measured, and what follows from it: the kernel reduces `m₀` again
 in every declaration that runs the machine on it. With `m₀` written out as a term
-(`Books/Contracts/MachineTerm.lean`) that costs 0.5 to 1.7 s per step theorem, and
-the kernel-stepping proof of `ListsAdd` takes 8.5 s. The logic's proof needs `m₀`
-in one declaration (`world_dispatch`) and nowhere else, and takes 2 s; the
-derivations themselves are 0.12 s. Two things keep it that way, and a world for
-another program has to follow them:
+(`Books/Contracts/MachineTerm.lean`) that costs 0.5 to 1.7 s per step theorem. The
+logic's proof needs `m₀` in one declaration (`world_dispatch`) and nowhere else.
+Two things keep it that way, and a world for another program has to follow them:
 
 - every fact that needs the kernel to evaluate `m₀` goes in the one declaration;
 - every lemma over those facts is proved for a variable heap or machine and only
@@ -198,19 +197,23 @@ mechanically:
   `#print axioms`, as `Proved/*.lean` already does);
 - a second rule with the same name.
 
-How agents contribute:
+Built for the agent (`README.md`, "Adding a rule"; `Books/Contracts/README.md`):
+typed headers import the logic, the prompt teaches it and lists the registry and
+the `@[triple_rule]` lemmas read from their files, the agent may also prove
+without it, and the server keeps what each accepted proof used (`#logic_uses`,
+`GET /v1/logic-usage`). What is still ahead:
 
-1. In `prover/agent.py`, the agent's prompt lists the registry, generated from the
-   rule files: name, conclusion head (`seq`, `send "+"`, …), and the statement. It
-   also gets a way to find rules by the head of the expression it is stuck on. The
-   existing `search` tool over the rules directory may be enough at first.
-2. When no rule fits, the agent writes a new rule with its `sem` proof and checks
-   it with `run_lean`, like any other proof.
-3. A contributed rule goes in a separate directory (`ProgramLogic/Rules/Proposed/`), and a
-   contract proof that uses it is accepted, since its `sem` makes it sound either
-   way. It joins the registry only through a reviewed PR. The server records
-   which rules accepted proofs actually use, so it's clear which proposals are
-   worth promoting.
+1. When no rule fits, the agent proves the general lemma it needs inside its proof,
+   as a rule in all but name. Give it a form to propose one in: a `Rule` value
+   with its `sem`, checked by `register_rule` in its proof text, and recorded by
+   the server as a proposal.
+2. A proposed rule goes in a separate directory (`ProgramLogic/Rules/Proposed/`),
+   and a contract proof that uses it is accepted, since its `sem` makes it sound
+   either way. It joins the registry only through a reviewed PR. The usage
+   records show which proposals are worth promoting.
+3. Generate a contract's world facts (`world_dispatch` and the instances after
+   it) in the header, from the programs: they are mechanical, and the agent now
+   writes them by following the worked example.
 
 ## Milestones
 
@@ -220,7 +223,7 @@ Do them in order, and commit each step as it lands.
 |---|---|---|
 | 4 | `while'` with invariant and measure | `Arith.sum_to` from `examples/arith`, which has no proof today, proved. Its loop body calls `invariant { … }` (from `runtime/contracts`), so the rule must step over that call, and could take the loop invariant from it |
 | 5 | Recursion | A recursive method's contract proved (add a small example program) |
-| 6 | Agent integration: `register_rule`, the rule index in the prompt, proposed rules, usage records | The agent proves one contract in the playground using the logic, and contributes at least one rule while doing so |
+| 6 | Agent integration, the rest: `register_rule`, proposed rules, generated world facts | The agent proves one contract in the playground using the logic, and contributes at least one rule while doing so |
 
 Milestone 4 completes the prototype, and 5 and 6 come after it.
 

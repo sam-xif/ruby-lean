@@ -105,9 +105,11 @@ Each proved contract becomes `Proved/<Owner><Method>.lean`, which builds with
 this book. It checks with `#guard` that its `pre`, `post`, `setup` and `call`
 are the exact programs `bin/ruby-lean` exports for the Ruby source, and with
 `#guard_msgs` that its theorem uses only the standard axioms.
-[`Proved/`](Proved/) has six: integers (`DistanceBetween`), a frame
-(`TallyDoubleAndLog`), Strings (`TextSurround`), and objects (`GeometryDot`,
-`GeometryLengthSquared`, and `GeometryShift`, which changes its argument).
+[`Proved/`](Proved/) has nine: integers (`DistanceBetween`, and `ArithClamp`,
+through the program logic), a frame (`TallyDoubleAndLog`), Strings
+(`TextSurround`), objects (`GeometryDot`, `GeometryLengthSquared`, and
+`GeometryShift`, which changes its argument) and arrays (`ListsSize`, and
+`ListsAdd`, through the program logic).
 
 A frame is proved by comparing the heap before and after the call, which the
 kernel can do because the booted heap is small: `Unchanged.of_view` reduces
@@ -206,7 +208,7 @@ unchanged object of the booted heap by name. The header proves once, by
 `kernel_rfl`, that `m₀` is the machine the definitions leave. Otherwise the
 kernel would run the definitions again for every theorem that mentions the
 world, which for a small program costs over a second per theorem.
-[`Proved/ListsAdd.lean`](Proved/ListsAdd.lean) is one such proof, and
+[`Proved/ListsSize.lean`](Proved/ListsSize.lean) is one such proof, and
 [`DenotationExamples.lean`](DenotationExamples.lean) has three more, written by
 hand.
 
@@ -219,11 +221,36 @@ programs, with array literals in place of the arguments.
 Such a statement is made for any contract with an Array anywhere in its argument
 or result types. Its arguments must be Integers or `T::Array[Integer]`s; its
 result may have any type in [Types](#types). It must be a
-`def self.` method with no `modifies` block. Not covered yet: an argument array
+`def self.` method with no `modifies` block. With `--typed`, a contract that
+meets the same conditions with only Integer arguments is stated this way too, so
+that the program logic can prove it. Not covered yet: an argument array
 at any other id, or one with a singleton class or instance variables; two
 arguments that are the same array; a machine other than "just after the
 definitions ran"; and anything that needs induction over the array, such as a
 loop over it or a sort.
+
+### Proving it through the program logic
+
+The statement's header also imports the program logic
+([`Books/ProgramLogic/`](../ProgramLogic/README.md)), a Hoare logic over the
+model's `Expr` whose rules are each proved sound once. A proof in it follows the
+program's syntax and evaluates `m₀` only for a few facts, in one declaration: the
+constants, the entry into the method, and the builtins the programs call. The
+rest is derivations built by `derive_triple`, a specification for the method from
+its body, and `holdsAt_of_triples`, which gives `HoldsAt` from one triple per
+program. [`Proved/ListsAdd.lean`](Proved/ListsAdd.lean) and
+[`Proved/ArithClamp.lean`](Proved/ArithClamp.lean) are proved so; `ListsAdd`
+checks in 4.3 s, against 10.1 s for the same contract proved by running
+([`prover/examples/add.proof`](prover/examples/add.proof)).
+
+The agent is taught both ways and may mix them: a fact the logic needs can be
+proved by running, and what the logic does not cover yet (loops, blocks, Strings,
+objects other than the array arguments) is proved by running. Its prompt lists
+the logic's rules and the lemmas `derive_triple` applies, read from the logic's
+files ([`prover/logic.py`](prover/logic.py)), so a rule added there reaches the
+agent with no change to the prover. When a typed proof is accepted, the prover
+records which of the logic's theorems it used (`#logic_uses`), and the server
+keeps the list with the proof.
 
 ## What the tool does, contract by contract
 
@@ -295,7 +322,10 @@ directory, the contracts runtime included.
 - **Proofs are kept by statement.** A proved contract's proof is stored under a
   hash of its Lean statement, which includes the exact programs. A later
   contract that states the same theorem, in any snapshot, reuses it after
-  Lean checks it again.
+  Lean checks it again. With a typed proof the server keeps the program logic's
+  theorems it used; `GET /v1/logic-usage` counts them over every kept proof. A
+  job's `typed` option (the client's `--typed`) states Integer contracts the
+  typed way, as `bin/prove-contracts --typed` does.
 - **No uploaded code runs.** The extractor only parses, and with `--root`,
   which the server passes, it refuses to load files outside the snapshot. The
   tests run on the model, which is an interpreter written in Lean with no real

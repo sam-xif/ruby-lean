@@ -1,5 +1,6 @@
 import Books.Contracts.Denotation
 import Books.Contracts.MachineTerm
+import Books.ProgramLogic.ContractProofs
 
 /-!
 # The contract of `Lists.size`
@@ -17,12 +18,14 @@ part between them was written to prove it.
 The statement is the type-soundness book's reading of the `sig`
 (`Books/Contracts/Denotation.lean`): for every machine of the world, the program's
 machine after its definitions, then one Array per array argument, then any objects
-(`rest`), and for all arguments of the `sig`'s types, `HoldsAt`.
+(`rest`), and for all arguments of the `sig`'s types, `HoldsAt`. The program logic
+(`Books/ProgramLogic/`) is imported, to prove it with.
 -/
 namespace Books.Contracts.Proved.ListsSize
 open RubyCore RubyCore.Interp Books Books.Contracts Books.Contracts.Denotation
 open Checker.Soundness (denM arrElems?)
 open Books.Contracts.MachineTerm (classPayload)
+open Books.ProgramLogic
 
 set_option maxRecDepth 1000000
 set_option maxHeartbeats 0

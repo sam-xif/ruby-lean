@@ -10,7 +10,7 @@ The judgment is in [`Triple.lean`](Triple.lean):
 ```lean
 def Triple (W P : Assn) (e : Expr) (Q : Post) : Prop :=
   ∀ m, RootClean m → W (idle m) → P (idle m) →
-    ∃ v m', Finishes (resume m e) (.val v) m' ∧ RootClean m' ∧ m'.stack = m.stack ∧
+    ∃ v m', Finishes (evalIn m e) (.val v) m' ∧ RootClean m' ∧ m'.stack = m.stack ∧
       W (idle m') ∧ Q v (idle m')
 ```
 
@@ -69,7 +69,7 @@ soundness uses an axiom beyond Lean's three, or if two rules share a name.
 | [`Rules/If.lean`](Rules/If.lean) | `if_else`, `if_then` |
 | [`Rules/IntOp.lean`](Rules/IntOp.lean) | `int_binop`: `a op b` on Integers, for any operator the world provides an `IntBinop` fact for |
 | [`Rules/Const.lean`](Rules/Const.lean) | `const_top`: a constant read at the top level, from the world's `TopConst` fact |
-| [`Rules/Call.lean`](Rules/Call.lean) | `call`: `a.meth(e₁, …)` for a method with a `Spec`. The arguments are an `ArgsJ` premise ([`Rules/Args.lean`](Rules/Args.lean)), one judgment per argument, so one rule covers any number |
+| [`Rules/Call.lean`](Rules/Call.lean) | `method_call`: `a.meth(e₁, …)` for a method with a `Spec`. The arguments are an `ArgsJ` premise ([`Rules/Args.lean`](Rules/Args.lean)), one judgment per argument, so one rule covers any number |
 
 ## Methods and calls
 
@@ -108,30 +108,60 @@ precondition, the call, and the postcondition, each run from the fresh top-level
 frame the statement gives it (`holdsAt_of_triples`). A run is deterministic, so the
 precondition's triple says what its accepting means.
 
-[`Examples/ListsAdd/`](Examples/ListsAdd/) proves `Lists.add`'s contract this way,
-the same statement `bin/prove-contracts` wrote for
-[`Proved/ListsAdd.lean`](../Contracts/Proved/ListsAdd.lean). `World.lean` holds
-the facts about the program's machine `m₀`: the constant `Lists`, the entry into
-`Lists.add`, and `push`, `last`, `equal?` and Integer `==` on the array argument.
-They are one declaration, `world_dispatch`, because the kernel rebuilds `m₀`, which
-means running the program's definitions, once per declaration that needs it. The
-specifications over them are proved once for any heap
-([`Worlds/ArrayArg.lean`](Worlds/ArrayArg.lean)) and only instantiated, so their
-checks do not rebuild it either. `Proof.lean` derives `Lists.add`'s body and the
-contract's three programs with `derive_triple`.
+The contract prover's typed headers import the logic
+([`ContractProofs.lean`](ContractProofs.lean)) and open its namespace, so its agent
+can prove a contract this way (`Books/Contracts/README.md`). Two contracts in
+[`Books/Contracts/Proved/`](../Contracts/Proved/) are proved so:
+[`ListsAdd.lean`](../Contracts/Proved/ListsAdd.lean), with an array argument, and
+[`ArithClamp.lean`](../Contracts/Proved/ArithClamp.lean), with Integer arguments
+only, stated the typed way with `bin/prove-contracts --typed`. Each proof is:
+
+1. the facts about the program's machine `m₀`, in one declaration,
+   `world_dispatch`: the constants the programs read, the entry into the method,
+   and each builtin the programs call. The kernel rebuilds `m₀` once per
+   declaration that needs it, so they are one;
+2. what the rules need from them, by lemmas proved once for any heap and only
+   instantiated (`TopConst.of_grownHeap`, `MethodEntry.of_frame`,
+   `IntBinop.of_grownHeap`, the array argument's specifications in
+   [`Worlds/ArrayArg.lean`](Worlds/ArrayArg.lean)), so their checks do not
+   rebuild `m₀` either;
+3. the method's `Spec`, from its body derived by `derive_triple`;
+4. the contract's three programs, each derived by `derive_triple`, and
+   `holdsAt_of_triples`.
 
 | Proof of `Lists.add`'s contract | Check time |
 |---|---|
-| [`Proved/ListsAdd.lean`](../Contracts/Proved/ListsAdd.lean): the programs run by `kernel_rfl` step theorems | 8.5 s |
-| `Examples/ListsAdd/World.lean`: the world's facts | 1.9 s |
-| `Examples/ListsAdd/Proof.lean`: the derivations and the bridge | 0.12 s |
+| By running the programs in the kernel ([`add.proof`](../Contracts/prover/examples/add.proof)) | 10.1 s |
+| Through the logic ([`Proved/ListsAdd.lean`](../Contracts/Proved/ListsAdd.lean)) | 4.3 s |
 
-Times are `lake env lean` on the file, less the time to load its imports; the
-median of five runs. Both proofs build on the same header, whose `m₀` is the
-machine written out as a term and checked once against the definitions' run
-(`m₀_finished`, about 1.6 s, in the header). Each of the step theorems still
-takes 0.5 to 1.7 s, so `world_dispatch`'s grouping still pays: the kernel reduces
-the written-out `m₀` again in each declaration that runs the machine on it.
+Times are `lake env lean` on the whole file the prover writes, header included,
+the median of five runs; the header alone takes 2.3 s. Each step theorem of
+the first takes 0.5 to 1.7 s, because the kernel reduces `m₀` again in each
+declaration that runs the machine on it.
+
+## Which rules proofs use
+
+`#logic_uses thm` ([`Usage.lean`](Usage.lean)) lists the logic's theorems that a
+proof refers to directly: the rules' backward lemmas, the bridge, the
+specifications. The contract prover runs it when it accepts a typed proof and
+keeps the list with the proof, so the rules accepted proofs use, and the general
+lemmas they keep proving for themselves, can be counted.
+
+## Adding a rule
+
+A rule is a `Rule` value in a file under `Rules/`, with its soundness proof as
+its `sem` field. To make it available:
+
+1. list it in [`Registry.lean`](Registry.lean); its build checks the rule's axioms
+   and that its name is new;
+2. state it backwards in [`Tactic/Backward.lean`](Tactic/Backward.lean), tagged
+   `@[triple_rule]`, so `derive_triple` applies it; if it needs a fact of the
+   world, label the fact's definition `@[triple_fact]`.
+
+The contract prover's agent then has it: its prompt lists the registry and the
+`@[triple_rule]` lemmas, read from these two files each time
+(`Books/Contracts/prover/logic.py`). A new world or builtin specification file is
+added to [`ContractProofs.lean`](ContractProofs.lean).
 
 ## Deriving a triple: `derive_triple`
 
@@ -174,6 +204,7 @@ goal depends on.
 | [`Locals.lean`](Locals.lean) | Locals in assertions: reading and binding ignore what is in flight, and `FrameReady`, the frame shape under which a bound local reads back |
 | [`World.lean`](World.lean) | Facts a world invariant provides to rules. `IntBinop W op f`: in every machine of `W`, sending `op` to two Integers is one step to `f x y`. `TopConst W n v`: `Object`'s constant `n` is `v` |
 | [`Worlds/HeapWorld.lean`](Worlds/HeapWorld.lean) | `HeapWorld H₀`: machines whose heap is `H₀`'s objects, then any others. An `IntBinop` or `TopConst` fact for it is one statement about the heap `H₀` |
+| [`ContractProofs.lean`](ContractProofs.lean) | What a contract proof imports: the registry, `derive_triple`, the bridge, the specifications and `#logic_uses` |
 | [`Worlds/ArrayArg.lean`](Worlds/ArrayArg.lean) | A typed contract's array argument, the first object after `H₀`'s, and specifications for `push`, a reader such as `last`, and `equal?` on it, each from one dispatch fact |
 | [`Worlds/Booted.lean`](Worlds/Booted.lean) | The booted core library's world, and its `IntBinop` facts for `+ - * < <= > >= ==`, each checked by one kernel evaluation of `invoke` (about four seconds for the eight) |
 | [`IntOps.lean`](IntOps.lean) | The comparison builtins' results, restated with `decide` |
@@ -190,6 +221,5 @@ cd books && lake build ProgramLogic
 The book imports the model, `Books/Lib/`, and lemmas from `Books/Metatheory/` and
 `Books/TypeSoundness/` (`Conformance/Core/` for runs to an answer point,
 `Denotation/Local.lean` for locals). `Contract.lean` and `Worlds/ArrayArg.lean`
-import `Books/Contracts/Denotation.lean`, the contract statement, and
-`Examples/ListsAdd/` imports the contract it proves. [`PLAN.md`](PLAN.md) is the work still
+import `Books/Contracts/Denotation.lean`, the contract statement. [`PLAN.md`](PLAN.md) is the work still
 ahead.
