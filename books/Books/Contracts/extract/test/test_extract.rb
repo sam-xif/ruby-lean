@@ -336,6 +336,61 @@ class TestExtract < Minitest::Test
     assert_equal ["post: calls `push`, which may have side effects"], c["warnings"]
   end
 
+  ARRAYS = <<~RUBY
+    module Lists
+      sig { params(arr: T::Array[Integer], x: Integer).returns(T::Array[Integer]) }
+      post { |a, x, r| r.equal?(a) && a.last == x }
+      def self.add(arr, x)
+        arr.push(x)
+      end
+
+      sig { params(n: Integer).returns(Integer) }
+      post { |n, r| r == n }
+      def self.id(n) = n
+    end
+  RUBY
+
+  def test_array_arguments_are_stated_with_denm
+    add, id = extract("main.rb" => ARRAYS)["contracts"]
+    assert_nil id["typed"]
+    t = add["typed"]
+    assert_equal ["(.arrayOf .int)", ".int"], t["arguments"]
+    assert_equal "(.arrayOf .int)", t["returns"]
+    assert_equal %w[a x r], t["post_params"]
+    assert_equal "a = nil\nx = nil\nr = nil\n(r.equal?(a) && a.last == x\n)\n", t["post_program"]
+    assert_equal "__contract_a0 = nil\n__contract_a1 = nil\n(Lists.add(__contract_a0, __contract_a1)\n)\n",
+                 t["call_program"]
+    assert_equal "IntArray", add["leaves"][0]["type"]
+    assert_equal %w[arr x], add["arguments"]
+  end
+
+  def test_an_array_test_runs_under_cruby
+    c = extract("main.rb" => ARRAYS)["contracts"][0]
+    s0, s1 = ContractExtract::SENTINELS
+    program = c["post_program"].gsub(s0.to_s, "3, 1").gsub(s1.to_s, "4")
+    assert_equal true, TOPLEVEL_BINDING.eval(program)
+  ensure
+    Object.send(:remove_const, :Lists) if defined?(Lists)
+  end
+
+  def test_array_declines
+    {
+      "every argument must be an Integer" =>
+        contract_in("pre { |a, s| true }\n  def self.f(a, s) = a",
+                    sig: "sig { params(a: T::Array[Integer], s: String).returns(Integer) }"),
+      "needs a `def self.` method" =>
+        contract_in("pre { |a| true }\n  def f(a) = a", sig: "sig { params(a: T::Array[Integer]).returns(Integer) }"),
+      "`modifies` with an Array argument" =>
+        contract_in("modifies { |a| [a] }\n  def self.f(a) = a",
+                    sig: "sig { params(a: T::Array[Integer]).returns(Integer) }"),
+      "return type String is not supported" =>
+        contract_in("pre { |a| true }\n  def self.f(a) = a",
+                    sig: "sig { params(a: T::Array[Integer]).returns(String) }")
+    }.each do |reason, src|
+      assert_includes declined(src), reason, src
+    end
+  end
+
   def test_nested_owner
     src = "module A\n#{contract_in("pre { |x| true }\n  def self.f(x) = x")}end\n"
     assert_equal "A::K", extract("main.rb" => src)["contracts"][0]["owner"]

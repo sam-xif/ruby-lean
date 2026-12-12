@@ -44,12 +44,26 @@ module ContractExtract
   # Sorbet types of a leaf, as the Lean type it is quantified over.
   LEAF_TYPES = { "Integer" => "Int", "String" => "String" }.freeze
 
+  # The array type an argument may have. Its sentinel is an Integer, and the
+  # argument is the Array literal holding it, `[sentinel]`; a test replaces the
+  # sentinel with a list of elements.
+  INT_ARRAY = "T::Array[Integer]"
+
+  # The sig types a typed statement (one with an Array) takes and returns, as
+  # the type-soundness book's types.
+  TYPED_ARGUMENTS = { "Integer" => ".int", INT_ARRAY => "(.arrayOf .int)" }.freeze
+  TYPED_RETURNS = {
+    "Integer" => ".int", "T::Boolean" => ".bool", "NilClass" => ".nilT", "void" => ".any",
+    INT_ARRAY => "(.arrayOf .int)"
+  }.freeze
+
   # Return types, as a Ruby test of the result conjoined to the postcondition.
   RETURN_CHECKS = {
     "Integer" => "%<r>s.is_a?(Integer)",
     "T::Boolean" => "(%<r>s == true || %<r>s == false)",
     "NilClass" => "%<r>s.nil?",
-    "String" => "%<r>s.is_a?(String)"
+    "String" => "%<r>s.is_a?(String)",
+    INT_ARRAY => "(%<r>s.is_a?(Array) && %<r>s.all? { |e| e.is_a?(Integer) })"
   }.freeze
 
   RESULT = "contract_result__"
@@ -64,7 +78,7 @@ module ContractExtract
   Contract = Struct.new(
     :id, :owner, :method_name, :kind, :file, :line, :params, :types, :returns, :leaves, :arguments,
     :pre_source, :post_source, :modifies_source, :invariants, :pre_program, :post_program,
-    :setup_program, :call_program, :warnings,
+    :setup_program, :call_program, :typed, :warnings,
     keyword_init: true
   ) do
     def to_h
@@ -431,8 +445,53 @@ module ContractExtract
         post_program: post_program(definitions, receiver, c[:name], args, post_names, post_body, check),
         setup_program: setup_program(definitions, receiver, mod_names, args, mod_body),
         call_program: "#{RECEIVER}.#{c[:name]}(#{globals(args.length).join(", ")})\n",
+        typed: typed(c, where, params, types, returns, leaves, receiver, definitions,
+                     [pre_names, pre_body], [post_names, post_body]),
         warnings: warnings
       )
+    end
+
+    # A contract with an Array argument or result is stated with the type-soundness
+    # book's `denM` instead (Books/Contracts/Denotation.lean): its arguments are
+    # values in a machine, not built by a program. The programs here state its
+    # parts; each binds its parameters to nil first, so that the desugarer reads
+    # them as locals, and the prover drops those assignments again.
+    def typed(c, where, params, types, returns, leaves, receiver, definitions, pre, post)
+      unless types.include?(INT_ARRAY) || returns == INT_ARRAY
+        if leaves.any? { |l| l["type"] == "IntArray" }
+          raise Unsupported, "#{where}: a #{INT_ARRAY} may be a method's argument, not a constructor's"
+        end
+        return nil
+      end
+
+      bad = types.find { |t| !TYPED_ARGUMENTS.key?(t) }
+      if bad
+        raise Unsupported, "#{where}: with an Array argument or result, every argument must be an " \
+                           "Integer or a #{INT_ARRAY}, not #{bad}"
+      end
+      raise Unsupported, "#{where}: with an Array argument or result, return type #{returns} is not supported" \
+        unless TYPED_RETURNS.key?(returns)
+      raise Unsupported, "#{where}: an Array argument needs a `def self.` method" unless c[:def].receiver
+      raise Unsupported, "#{where}: `modifies` with an Array argument is not supported yet" if c[:modifies]
+      call_args = params.each_index.map { |i| "__contract_a#{i}" }
+      {
+        "arguments" => types.map { |t| TYPED_ARGUMENTS[t] },
+        "returns" => TYPED_RETURNS[returns],
+        "definitions" => "#{definitions}\n",
+        "pre_params" => pre[0],
+        "pre_program" => condition_program(*pre),
+        "post_params" => post[0],
+        "post_program" => condition_program(*post),
+        "call_program" => condition_program(call_args, "#{receiver}.#{c[:name]}(#{call_args.join(", ")})")
+      }
+    end
+
+    def condition_program(names, body)
+      [nils(names), "(#{body}\n)"].reject(&:empty?).join("\n") << "\n"
+    end
+
+    def nils(names)
+      names.map { |n| "#{n} = nil" }.join("\n")
     end
 
     def method_params(defn, where)
@@ -465,6 +524,13 @@ module ContractExtract
 
     # The Ruby expression that builds an argument of `type`, adding its leaves.
     def arg_spec(type, name, nesting, where, leaves, seen = [])
+      if type == INT_ARRAY
+        i = leaves.length
+        raise Unsupported, "#{where}: at most #{SENTINELS.length} argument values" if i >= SENTINELS.length
+
+        leaves << { "name" => name, "type" => "IntArray", "sentinel" => SENTINELS[i].to_s }
+        return "[#{SENTINELS[i]}]"
+      end
       if (lean = LEAF_TYPES[type])
         i = leaves.length
         raise Unsupported, "#{where}: at most #{SENTINELS.length} argument values" if i >= SENTINELS.length
@@ -477,7 +543,7 @@ module ContractExtract
       cls = resolve_class(type.to_s.delete_prefix("::"), nesting)
       unless cls
         raise Unsupported, "#{where}: argument `#{name}` has type #{type}; an argument may be an Integer, a " \
-                           "String, or an instance of a class the program defines"
+                           "String, a #{INT_ARRAY}, or an instance of a class the program defines"
       end
       raise Unsupported, "#{where}: #{cls} is built from itself" if seen.include?(cls)
 
@@ -507,7 +573,11 @@ module ContractExtract
     # An argument's expression with its leaves' names in place of the sentinels.
     def display(expr, leaves)
       leaves.reduce(expr) do |text, leaf|
-        literal = leaf["type"] == "Int" ? leaf["sentinel"] : %("#{leaf["sentinel"]}")
+        literal = case leaf["type"]
+                  when "Int" then leaf["sentinel"]
+                  when "IntArray" then "[#{leaf["sentinel"]}]"
+                  else %("#{leaf["sentinel"]}")
+                  end
         text.sub(literal, leaf["name"])
       end
     end
