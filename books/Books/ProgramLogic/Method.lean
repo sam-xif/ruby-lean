@@ -76,11 +76,14 @@ def FrameFree (W : Assn) : Prop :=
 /-- The current frame. -/
 abbrev frameOf (m : Machine) : Frame := m.frames.getD (m.stack.headD 0) default
 
-/-- The current frame is ready for locals, and its locals begin with `L`. A body
-    starts with its parameters so; a call that only pushes a frame of its own and
-    returns keeps it, so the caller's parameters are known after the call. -/
+/-- The current frame is ready for locals, and its locals hold `L`: after bindings
+    of other names (`pre`), and before any others. A body starts with its
+    parameters so; a call that only pushes a frame of its own and returns keeps it,
+    so the caller's parameters are known after the call; and binding a name outside
+    `L` keeps it too (`LocalsAt.setLocal`), so a temporary does not lose them. -/
 def LocalsAt (L : List (String × Value)) : Assn := fun m =>
-  FrameReady m ∧ ∃ rest, (frameOf m).locals = L ++ rest
+  FrameReady m ∧ ∃ pre rest, (frameOf m).locals = pre ++ L ++ rest ∧
+    ∀ p ∈ pre, ∀ q ∈ L, p.1 ≠ q.1
 
 theorem getLocal_of_find {m : Machine} (h : FrameReady m) {x y : String} {v : Value}
     (hf : (frameOf m).locals.find? (·.1 == x) = some (y, v)) : m.getLocal x = v := by
@@ -141,7 +144,7 @@ theorem spec_of_body_self {W : Assn} {r : Value} {meth : String} {ps : List Stri
   obtain ⟨v, m₂, f₂, hc₂, hs₂, hw₂, hq₂⟩ :=
     hbody g args m₁ hc hw₁
       ⟨entered_of_frame hready hps (by rw [hfr]; exact hloc),
-        ⟨hready, rest, by rw [hfr]; exact hloc⟩,
+        ⟨hready, [], rest, by rw [hfr, List.nil_append]; exact hloc, by simp⟩,
         by simpa [m₁, idle, Machine.currentFrame] using hself, hpreF _ _ _ _ _ hpre⟩
   have henter : enter m fr body = pushK [.frameK m.frames.size] (evalIn m₁ body) := by
     simp [enter, pushK, evalIn, m₁, hk]

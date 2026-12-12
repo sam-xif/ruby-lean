@@ -56,7 +56,7 @@ theorem entered_bindIn (m : Machine) {names : List String} (args : List Value) (
 theorem localsAt_bindIn (m : Machine) (names : List String) (args : List Value) (e : Expr) :
     LocalsAt (names.zip args) (idle (bindIn m names args e)) :=
   ⟨⟨by simp [bindIn, idle], by show (frameOf _).localAlias = none; rw [frameOf_bindIn]⟩,
-    [], by rw [frameOf_bindIn]; simp⟩
+    [], [], by rw [frameOf_bindIn]; simp, by simp⟩
 
 theorem topLevel_bindIn (m : Machine) (names : List String) (args : List Value) (e : Expr) :
     TopLevel (idle (bindIn m names args e)) := by

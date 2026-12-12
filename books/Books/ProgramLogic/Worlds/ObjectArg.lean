@@ -105,8 +105,49 @@ theorem LocalsAt.append {m m' : Machine} {L : List (String × Value)} (h : Local
 /-- A local the caller's frame binds. -/
 theorem LocalsAt.getLocal {m : Machine} {L : List (String × Value)} (h : LocalsAt L m)
     {x : String} {v : Value} (hx : L.find? (·.1 == x) = some (x, v)) : m.getLocal x = v := by
-  obtain ⟨hr, rest, hl⟩ := h
-  exact getLocal_of_find hr (y := x) (by rw [hl, List.find?_append, hx]; rfl)
+  obtain ⟨hr, pre, rest, hl, hpre⟩ := h
+  have hmem : (x, v) ∈ L := List.mem_of_find?_eq_some hx
+  have hnone : pre.find? (·.1 == x) = none :=
+    List.find?_eq_none.2 fun p hp => by simpa using hpre p hp (x, v) hmem
+  exact getLocal_of_find hr (y := x) (by rw [hl, List.find?_append, List.find?_append, hnone, hx]; rfl)
+
+/-- **Binding a name outside `L` keeps `LocalsAt L`**: in the current frame the new
+    binding goes in front, and in an enclosing one the current frame is unchanged. -/
+theorem LocalsAt.setLocal {m : Machine} {L : List (String × Value)} (h : LocalsAt L m)
+    (x : String) (v : Value) (hx : x ∉ L.map (·.1)) : LocalsAt L (m.setLocal x v) := by
+  obtain ⟨hr, pre, rest, hl, hpre⟩ := h
+  refine ⟨hr.setLocal x v, ?_⟩
+  rw [Checker.Soundness.setLocal_eq_setAt]
+  generalize Machine.setLocal.owner m x _ _ _ = T
+  by_cases hT : T = m.stack.headD 0
+  · subst hT
+    have hf : frameOf (Checker.Soundness.setAt m x v (m.stack.headD 0)) =
+        Checker.Soundness.setFrame m x v (m.stack.headD 0) := by
+      simp only [frameOf, Checker.Soundness.setAt]
+      exact Checker.Soundness.framesD_set!_self _ _ _ hr.1
+    have hL : L.filter (·.1 != x) = L := List.filter_eq_self.2 fun q hq => by
+      have : q.1 ≠ x := fun e => hx (List.mem_map.2 ⟨q, hq, e⟩)
+      simpa using this
+    refine ⟨(x, v) :: pre.filter (·.1 != x), rest.filter (·.1 != x), ?_, ?_⟩
+    · rw [hf]
+      show (x, v) :: (frameOf m).locals.filter (·.1 != x) = _
+      rw [hl, List.filter_append, List.filter_append, hL]; rfl
+    · intro p hp q hq
+      rcases List.mem_cons.1 hp with rfl | hp
+      · exact fun e => hx (List.mem_map.2 ⟨q, hq, e.symm⟩)
+      · exact hpre p (List.mem_filter.1 hp).1 q hq
+  · have hf : frameOf (Checker.Soundness.setAt m x v T) = frameOf m := by
+      simp only [frameOf, Checker.Soundness.setAt]
+      exact Checker.Soundness.framesD_set!_ne _ _ _ _ (Ne.symm hT)
+    exact ⟨pre, rest, hf ▸ hl, hpre⟩
+
+theorem LocalsAt.frameReady {m : Machine} {L : List (String × Value)} (h : LocalsAt L m) :
+    FrameReady m := h.1
+
+/-- The temporary just bound reads back. -/
+theorem LocalsAt.getLocal_setLocal_self {m : Machine} {L : List (String × Value)}
+    (h : LocalsAt L m) (x : String) (v : Value) : (m.setLocal x v).getLocal x = v :=
+  Books.ProgramLogic.getLocal_setLocal_self h.1 x v
 
 /-- **A method of the program that reads an instance variable** (`def x = @x`):
     called on `r`, it answers `r`'s field `f`, which is `v` in every machine of the
