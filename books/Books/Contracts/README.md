@@ -221,9 +221,9 @@ programs, with array literals in place of the arguments.
 Such a statement is made for any contract with an Array anywhere in its argument
 or result types. Its arguments must be Integers or `T::Array[Integer]`s; its
 result may have any type in [Types](#types). It must be a
-`def self.` method with no `modifies` block. With `--typed`, a contract that
-meets the same conditions with only Integer arguments is stated this way too, so
-that the program logic can prove it. Not covered yet: an argument array
+`def self.` method with no `modifies` block. A contract that meets the same
+conditions with only Integer arguments is stated this way too, so that the
+program logic can prove it; `--untyped` states it the older way instead. Not covered yet: an argument array
 at any other id, or one with a singleton class or instance variables; two
 arguments that are the same array; a machine other than "just after the
 definitions ran"; and anything that needs induction over the array, such as a
@@ -234,11 +234,18 @@ loop over it or a sort.
 The statement's header also imports the program logic
 ([`Books/ProgramLogic/`](../ProgramLogic/README.md)), a Hoare logic over the
 model's `Expr` whose rules are each proved sound once. A proof in it follows the
-program's syntax and evaluates `m₀` only for a few facts, in one declaration: the
-constants, the entry into the method, and the builtins the programs call. The
-rest is derivations built by `derive_triple`, a specification for the method from
-its body, and `holdsAt_of_triples`, which gives `HoldsAt` from one triple per
-program. [`Proved/ListsAdd.lean`](Proved/ListsAdd.lean) and
+program's syntax and evaluates `m₀` only for a few facts, which the header states
+([`prover/world.py`](prover/world.py)): that no enumerator runs, the constant
+naming the method's owner, that calling the method enters its body, and what the
+builtins the programs call do (Integer operators, and Array methods on the first
+array argument). The prover picks them from the programs and checks each with the
+kernel before writing it, leaving out any that fails, and writes them as one
+declaration, `world_dispatch`, since the kernel reduces `m₀` again in each
+declaration that needs it; the forms the rules take (`owner_const`,
+`method_entry`, `int_lt`, `push_spec`, …) are instances of lemmas proved for any
+heap. The proof is then derivations built by `derive_triple`, a specification for
+the method from its body, and `holdsAt_of_triples`, which gives `HoldsAt` from
+one triple per program. [`Proved/ListsAdd.lean`](Proved/ListsAdd.lean) and
 [`Proved/ArithClamp.lean`](Proved/ArithClamp.lean) are proved so; `ListsAdd`
 checks in 4.3 s, against 10.1 s for the same contract proved by running
 ([`prover/examples/add.proof`](prover/examples/add.proof)).
@@ -324,8 +331,9 @@ directory, the contracts runtime included.
   contract that states the same theorem, in any snapshot, reuses it after
   Lean checks it again. With a typed proof the server keeps the program logic's
   theorems it used; `GET /v1/logic-usage` counts them over every kept proof. A
-  job's `typed` option (the client's `--typed`) states Integer contracts the
-  typed way, as `bin/prove-contracts --typed` does.
+  job's `typed` option, true by default (the client's `--untyped` sets it
+  false), says whether Integer contracts are stated the typed way, as
+  `bin/prove-contracts --untyped` does.
 - **No uploaded code runs.** The extractor only parses, and with `--root`,
   which the server passes, it refuses to load files outside the snapshot. The
   tests run on the model, which is an interpreter written in Lean with no real

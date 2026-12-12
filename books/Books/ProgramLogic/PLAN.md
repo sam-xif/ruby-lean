@@ -211,9 +211,13 @@ without it, and the server keeps what each accepted proof used (`#logic_uses`,
    and a contract proof that uses it is accepted, since its `sem` makes it sound
    either way. It joins the registry only through a reviewed PR. The usage
    records show which proposals are worth promoting.
-3. Generate a contract's world facts (`world_dispatch` and the instances after
-   it) in the header, from the programs: they are mechanical, and the agent now
-   writes them by following the worked example.
+
+A contract's world facts are generated into its header
+(`Books/Contracts/prover/world.py`). What is left for the agent is mechanical
+too for a method whose specification is its contract: the method's `Spec` from
+its body, and the three derivations, whose verification conditions `simp` and
+`omega` often close. A prover-side attempt with that template, before the agent,
+would prove such contracts with no agent at all.
 
 ## Milestones
 
@@ -223,7 +227,7 @@ Do them in order, and commit each step as it lands.
 |---|---|---|
 | 4 | `while'` with invariant and measure | `Arith.sum_to` from `examples/arith`, which has no proof today, proved. Its loop body calls `invariant { … }` (from `runtime/contracts`), so the rule must step over that call, and could take the loop invariant from it |
 | 5 | Recursion | A recursive method's contract proved (add a small example program) |
-| 6 | Agent integration, the rest: `register_rule`, proposed rules, generated world facts | The agent proves one contract in the playground using the logic, and contributes at least one rule while doing so |
+| 6 | Agent integration, the rest: `register_rule`, proposed rules | The agent proves one contract in the playground using the logic, and contributes at least one rule while doing so |
 
 Milestone 4 completes the prototype, and 5 and 6 come after it.
 

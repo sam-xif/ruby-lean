@@ -114,19 +114,17 @@ can prove a contract this way (`Books/Contracts/README.md`). Two contracts in
 [`Books/Contracts/Proved/`](../Contracts/Proved/) are proved so:
 [`ListsAdd.lean`](../Contracts/Proved/ListsAdd.lean), with an array argument, and
 [`ArithClamp.lean`](../Contracts/Proved/ArithClamp.lean), with Integer arguments
-only, stated the typed way with `bin/prove-contracts --typed`. Each proof is:
+only. The prover writes the facts about the program's machine `m₀` into the
+header (`Books/Contracts/prover/world.py`): one declaration, `world_dispatch`,
+holding the constant the call reads, the entry into the method, and each builtin
+the programs call, since the kernel rebuilds `m₀` once per declaration that needs
+it; then what the rules need from them, by lemmas proved once for any heap and
+only instantiated (`TopConst.of_grownHeap`, `MethodEntry.of_frame`,
+`IntBinop.of_grownHeap`, the array argument's specifications in
+[`Worlds/ArrayArg.lean`](Worlds/ArrayArg.lean)). A proof is then:
 
-1. the facts about the program's machine `m₀`, in one declaration,
-   `world_dispatch`: the constants the programs read, the entry into the method,
-   and each builtin the programs call. The kernel rebuilds `m₀` once per
-   declaration that needs it, so they are one;
-2. what the rules need from them, by lemmas proved once for any heap and only
-   instantiated (`TopConst.of_grownHeap`, `MethodEntry.of_frame`,
-   `IntBinop.of_grownHeap`, the array argument's specifications in
-   [`Worlds/ArrayArg.lean`](Worlds/ArrayArg.lean)), so their checks do not
-   rebuild `m₀` either;
-3. the method's `Spec`, from its body derived by `derive_triple`;
-4. the contract's three programs, each derived by `derive_triple`, and
+1. the method's `Spec`, from its body derived by `derive_triple`;
+2. the contract's three programs, each derived by `derive_triple`, and
    `holdsAt_of_triples`.
 
 | Proof of `Lists.add`'s contract | Check time |
