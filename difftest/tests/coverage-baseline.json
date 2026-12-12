@@ -1,6 +1,6 @@
 {
-  "line": 73.19,
-  "branch": 68.61,
+  "line": 75.63,
+  "branch": 69.06,
   "files": [
     "difftest/difftest/__init__.py",
     "difftest/difftest/__main__.py",
@@ -8,6 +8,7 @@
     "difftest/difftest/cli.py",
     "difftest/difftest/compare.py",
     "difftest/difftest/control.py",
+    "difftest/difftest/declines.py",
     "difftest/difftest/fragment_fuzz.py",
     "difftest/difftest/observation.py",
     "difftest/difftest/report.py",
