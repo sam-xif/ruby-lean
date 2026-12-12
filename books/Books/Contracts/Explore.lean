@@ -29,7 +29,7 @@ def traceLines : Nat → Machine → Nat → List String
 /-- `traceLines` evaluated by the compiler: the term is built here, from a
     machine of type `Machine`, so nothing but `traceLines` runs. -/
 private unsafe def evalTraceUnsafe (e : Lean.Expr) : TermElabM (List String) :=
-  evalExpr (List String) (mkApp (mkConst ``List [levelZero]) (mkConst ``String)) e
+  evalExpr (List String) (mkApp (mkConst ``List [Level.zero]) (mkConst ``String)) e
 
 @[implemented_by evalTraceUnsafe]
 private opaque evalTrace (e : Lean.Expr) : TermElabM (List String)
