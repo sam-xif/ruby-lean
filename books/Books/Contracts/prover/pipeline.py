@@ -122,15 +122,15 @@ def typed_surveys(h: lean.Header) -> list[str]:
     after the call, on one sample in a world with nothing after the arrays. The
     statement's own runs have unknown arrays, and may stop sooner."""
     t = h.contract["typed"]
-    arrays = [ty for ty in h.types if ty == "Array Value"]
-    world = f"world m₀ [{', '.join(SURVEY_ARRAY for _ in arrays)}] []"
-    args, k = [], 0
-    for ty in h.types:
-        if ty == "Array Value":
-            args.append(f"slot m₀ {k}")
-            k += 1
-        else:
-            args.append(".int 1")
+    _, types, _, args, _ = lean.typed_params(h.contract)
+    arrays = [ty for ty in types if ty == "Array Value"]
+    # Every value the statement quantifies over is 1 here, an object's fields included.
+    objects = [
+        f'instObj (classIdOf m₀ "{o.cls}") [{", ".join(f"({chr(34)}{iv}{chr(34)}, .int 1)" for iv, _ in reversed(o.fields))}]'
+        for o in lean.world_objects(h.contract)
+    ]
+    world = f"world m₀ [{', '.join(SURVEY_ARRAY for _ in arrays)}] [{', '.join(objects)}]"
+    args = [a if a.startswith("slot m₀ ") else ".int 1" for a in args]
     arglist = f"[{', '.join(args)}]"
     pre = lean._strings(t["pre_params"])
     post = lean._strings(t["post_params"])

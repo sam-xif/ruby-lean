@@ -332,6 +332,13 @@ def test_typed_surveys():
     assert '["a", "x", "r"] ([slot m₀ 0, .int 1] ++ [(outcome' in post
 
 
+def test_typed_surveys_with_an_object_argument():
+    hd = header(object_contract(), "RubyCore.Expr.nil", typed=True)
+    pre, _, _ = pipeline.typed_surveys(hd)
+    world = 'world m₀ [] [instObj (classIdOf m₀ "Point") [("@y", .int 1), ("@x", .int 1)]]'
+    assert pre == f'#kernel_steps 20000 (bindIn ({world}) ["p", "n"] [slot m₀ 0, .int 1] pre)\n'
+
+
 def test_array_inputs():
     cases = falsify.inputs(["IntArray", "Int"], 12)
     assert cases[0] == ([], 0)
