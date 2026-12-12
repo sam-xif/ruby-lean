@@ -147,6 +147,43 @@ so a method that changes its argument can say so with `modifies { |p| [p] }`
 ([`Geometry.shift`](examples/arith/lib/geometry.rb)). A result may also be an
 instance of a class of the program; the postcondition then checks `is_a?`.
 
+## Contracts stated with `denM` (by hand, for now)
+
+[`Denotation.lean`](Denotation.lean) states a contract a second way, with the
+type-soundness book's `denM`, which says which values inhabit a type at a given
+machine. The tool doesn't produce these statements yet; three are written and
+proved by hand in [`DenotationExamples.lean`](DenotationExamples.lean).
+
+```
+∀ machine m of the world, ∀ arguments a with denM τᵢ m aᵢ, pre accepts at m →
+  ∃ v m', the call returns v, leaving m', ∧ denM τᵣ m' v ∧ post accepts at m'
+```
+
+How it differs from the statement above:
+
+- **An argument is any value of its `sig` type.** An `Array[Integer]` argument
+  is an array of any length.
+- **The postcondition runs in the machine the call left.** It sees the arguments
+  as the call changed them: `add(a, x)` pushes `x`, and its postcondition
+  `a.last == x` is about that push.
+- **The return type is a fact proved in Lean** (`denM τᵣ m' v`), not an `is_a?`
+  check.
+
+The world is the program's machine after its definitions have run. Next come
+one ordinary `Array` per array argument, at the first free ids, then any objects
+at all. The array's length and elements, and every later object, are unknown,
+yet the kernel still evaluates calls: the program's objects come first, so
+every read of a class, a method or an argument reduces. A proof turns
+`denM (.arrayOf .int)` into "the array holds some `ns : List Int`"
+(`den_int_array`) and evaluates with `ns` unknown. Where the kernel can't go on,
+such as at the last element of an array of unknown length, the proof shows what
+the value is, and `returns_of_value` carries the run on from there.
+
+Not covered yet: an argument array at any other id, or one with a singleton
+class or instance variables; two arguments that are the same array; a machine
+other than "just after the definitions ran"; and anything that needs induction
+over the array, such as a loop over it or a sort.
+
 ## What the tool does, contract by contract
 
 1. **Extract** ([`extract/extract.rb`](extract/extract.rb)). Parse the entry

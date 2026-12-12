@@ -1,0 +1,214 @@
+import Books.Contracts.Contract
+import Books.TypeSoundness.Denotation.Den
+
+/-!
+# Contracts stated with the type-soundness book's `denM`
+
+`Books.Contracts.Contract` states a contract by quantifying over the leaf values the
+arguments are built from: an `Integer` or `String` argument is a variable, and an object is
+`K.new(…)` of variables. Each run starts from a freshly booted machine. That cannot express
+an argument whose shape is not fixed, such as an array of any length, and the
+postcondition cannot see how the call changed its arguments.
+
+This file states a contract the way the type-soundness book reads a type:
+
+```
+∀ machine m in the contract's world, ∀ arguments a with denM τᵢ m aᵢ,
+  pre accepts at m  →
+  ∃ v m', the call returns v, leaving m', ∧ denM τᵣ m' v ∧ post accepts at m'
+```
+
+* **Arguments are any values of their `sig` types** (`denM`), read off the machine they are
+  passed in. An `Array[Integer]` argument is an array of any length.
+* **The postcondition runs in the machine the call left.** It sees the arguments as the call
+  left them, so it can say that a method changed one.
+* **The return type is a fact proved in Lean** (`denM τᵣ m' v`), not a check run in Ruby.
+* **Termination**: the call must return, so this is total correctness, as before.
+
+## The world: which machines
+
+The book's own soundness theorem quantifies over every machine satisfying `StateOk`.
+Proving a contract from an arbitrary machine would need a lemma for every transition, so
+a contract here quantifies over a narrower family that the kernel can still evaluate:
+
+* the **program's machine** `m₀`, after its definitions have run, which is concrete;
+* then **one object per array argument**, at the first free ids, in argument order; each is
+  an ordinary `Array` (class `Array`, no singleton class, no instance variables, not
+  frozen) whose elements are arbitrary;
+* then **any objects at all** (`rest`), which the elements may refer to.
+
+Because `m₀`'s objects come first and the unknown parts come after them, the kernel
+reduces every read of the program's classes and methods, and every read of an argument,
+to a concrete answer: `Heap.get` on `m₀`'s objects ++ unknown objects peels the known prefix.
+Within that family the statement is general: the array's length and elements are
+unknown, and so is every other object.
+
+What it leaves out, said plainly: an argument array somewhere other than the first free
+id, one with a singleton class or instance variables, two arguments that are the same
+array, and a program state other than "just after the definitions ran". Covering an
+argument at any id needs a renaming lemma (runs from heaps that differ by a permutation
+of fresh ids agree up to that permutation), which the type-soundness book's
+`Denotation/Ext.lean` notes but does not prove.
+-/
+
+namespace Books.Contracts.Denotation
+
+open RubyCore RubyCore.Interp Books Books.Contracts Checker.Soundness
+
+set_option autoImplicit false
+
+/-! ## Machines -/
+
+/-- `m`, with the objects `extra` allocated after its own. The heap is written as the list
+`m`'s objects ++ `extra` so that the kernel can read `m`'s objects when `extra` is unknown. -/
+def grow (m : Machine) (extra : List RubyCore.Object) : Machine :=
+  { m with heap := { m.heap with objs := ⟨m.heap.objs.toList ++ extra⟩ } }
+
+/-- An ordinary `Array` holding `xs`. -/
+def arrayObj (xs : Array Value) : RubyCore.Object := { klass := Boot.arrayId, payload := .arr xs }
+
+/-- **The contract's world**: the program's machine `m₀`, then one ordinary `Array` per
+array argument, then any objects at all. -/
+def world (m₀ : Machine) (arrays : List (Array Value)) (rest : List RubyCore.Object) : Machine :=
+  grow m₀ (arrays.map arrayObj ++ rest)
+
+/-- The `i`-th array argument: the `i`-th object after `m₀`'s. -/
+def slot (m₀ : Machine) (i : Nat) : Value := .ref (m₀.heap.objs.size + i)
+
+/-- `body`, run in machine `m` from a fresh top-level frame where `names` are bound to
+`args`. As in the type-soundness book's `applyIn`, the frame is pushed, never written
+over, so every frame a value in `m` refers to still resolves. `kont := []` makes the
+body's value the machine's result. -/
+def bindIn (m : Machine) (names : List String) (args : List Value) (body : Expr) : Machine :=
+  let fr : Frame :=
+    { self := .ref Boot.mainId, defmod := Boot.objectId, kind := .toplevel,
+      cref := [Boot.objectId], locals := names.zip args }
+  { m with ctl := .eval body, kont := [], stack := [m.frames.size], frames := m.frames.push fr }
+
+/-- The local the `i`-th argument of a call is bound to. Prefixed so it cannot be one of
+the program's own names. -/
+def argName (i : Nat) : String := s!"__contract_a{i}"
+
+/-- The call: `Owner.meth(a₀, …)`, with each argument read from its local. -/
+def callExpr (owner meth : String) (n : Nat) : Expr :=
+  .send (some (.const owner)) meth ((List.range n).map (fun i => .var .lvar (argName i))) none
+
+/-- **The call returns `v`, leaving `m'`**: `Owner.meth(args…)`, run in `m`, terminates
+normally. -/
+def CallReturns (m : Machine) (owner meth : String) (args : List Value) (v : Value)
+    (m' : Machine) : Prop :=
+  Books.Returns (bindIn m ((List.range args.length).map argName) args
+    (callExpr owner meth args.length)) v m'
+
+/-- **A condition accepts at `m`**: its body, run in `m` with its block parameters bound
+to `args`, terminates normally with a truthy value. -/
+def AcceptsAt (m : Machine) (params : List String) (args : List Value) (body : Expr) : Prop :=
+  ∃ v m', Books.Returns (bindIn m params args body) v m' ∧ Truthy v
+
+/-- Each argument is a value of its type, at `m`, and there is one argument per type. -/
+def Typed (m : Machine) : List Checker.Ty → List Value → Prop
+  | [], [] => True
+  | τ :: τs, a :: as => denM τ m a ∧ Typed m τs as
+  | _, _ => False
+
+/-- **A contract holds.** For every point `i` of the contract's world, whose machine is
+`world i` and whose arguments are `args i`: if each argument is a value of its `sig` type
+and the precondition accepts, then the call returns a value of the return type, and the
+postcondition, run in the machine the call left with the arguments and the result bound,
+accepts.
+
+`i` is whatever the world is built from: the unknown arrays, the unknown objects after
+them, and any immediate arguments. -/
+def Holds {ι : Type} (world : ι → Machine) (args : ι → List Value)
+    (params : List Checker.Ty) (ret : Checker.Ty) (owner meth : String)
+    (preParams : List String) (pre : Expr) (postParams : List String) (post : Expr) : Prop :=
+  ∀ i, Typed (world i) params (args i) →
+    AcceptsAt (world i) preParams (args i) pre →
+    ∃ v m', CallReturns (world i) owner meth (args i) v m' ∧ denM ret m' v ∧
+      AcceptsAt m' postParams (args i ++ [v]) post
+
+/-! ## The world's arrays -/
+
+theorem grow_get_left (m : Machine) (extra : List RubyCore.Object) (o : Nat)
+    (ho : o < m.heap.objs.size) : (grow m extra).heap.get o = m.heap.get o := by
+  have ho' : o < m.heap.objs.toList.length := by simpa using ho
+  simp only [grow, Heap.get, Array.getD_eq_getD_getElem?, List.getElem?_toArray,
+    List.getElem?_append_left ho', Array.getElem?_toList]
+
+theorem grow_get_right (m : Machine) (extra : List RubyCore.Object) (i : Nat) :
+    (grow m extra).heap.get (m.heap.objs.size + i) = extra.getD i default := by
+  simp [grow, Heap.get, Array.getD_eq_getD_getElem?, List.getD_eq_getElem?_getD,
+    List.getElem?_append_right]
+
+/-- The `i`-th array argument holds the `i`-th array. -/
+theorem world_slot (m₀ : Machine) (arrays : List (Array Value)) (rest : List RubyCore.Object)
+    (i : Nat) (hi : i < arrays.length) :
+    (world m₀ arrays rest).heap.get (m₀.heap.objs.size + i) = arrayObj arrays[i] := by
+  rw [world, grow_get_right, List.getD_eq_getElem?_getD, List.getElem?_append_left (by simpa)]
+  simp [List.getElem?_eq_getElem hi]
+
+/-- An array whose elements are all integers is the array of some list of integers. -/
+theorem ints_of_den {xs : Array Value} {m : Machine} (h : ∀ x ∈ xs, denM .int m x) :
+    ∃ ns : List Int, xs = (ns.map Value.int).toArray := by
+  obtain ⟨l⟩ := xs
+  induction l with
+  | nil => exact ⟨[], rfl⟩
+  | cons x l ih =>
+    obtain ⟨ns, hns⟩ := ih (fun y hy => h y (by simp_all))
+    have hx := h x (by simp)
+    simp only [denM] at hx
+    cases x <;> simp [isIntV] at hx
+    case int n => exact ⟨n :: ns, by simp_all⟩
+
+/-- **What `denM (.arrayOf .int)` says about an array argument**: its elements are some
+list of integers. This is how a proof turns the typed statement into one the kernel can
+evaluate, with the list as the only unknown. -/
+theorem den_int_array (m₀ : Machine) (xs : Array Value) (rest : List RubyCore.Object)
+    (h : denM (.arrayOf .int) (world m₀ [xs] rest) (slot m₀ 0)) :
+    ∃ ns : List Int, xs = (ns.map Value.int).toArray := by
+  obtain ⟨ys, hys, hall⟩ : ∃ ys, arrElems? (world m₀ [xs] rest).heap (slot m₀ 0) = some ys ∧
+      ∀ x ∈ ys, denM .int (world m₀ [xs] rest) x := by simpa only [denM] using h
+  simp only [slot, arrElems?, world_slot m₀ [xs] rest 0 (by simp), arrayObj] at hys
+  simp only [List.getElem_cons_zero, Option.some.injEq] at hys
+  exact ints_of_den (m := world m₀ [xs] rest) (hys ▸ hall)
+
+/-- The converse: an array of integers is an `Array[Integer]`, at every machine whose heap
+holds it. -/
+theorem den_of_ints {m : Machine} {v : Value} (ns : List Int)
+    (h : arrElems? m.heap v = some (ns.map Value.int).toArray) : denM (.arrayOf .int) m v := by
+  simp only [denM]
+  refine ⟨_, h, fun x hx => ?_⟩
+  simp only [List.mem_toArray, List.mem_map] at hx
+  obtain ⟨n, -, rfl⟩ := hx
+  simp [isIntV]
+
+/-- An integer is an `Integer` at every machine. -/
+theorem den_int {m : Machine} (n : Int) : denM .int m (.int n) := by simp [denM, isIntV]
+
+/-! ## Establishing runs -/
+
+/-- The usual way to establish a normal termination: the kernel runs `k` transitions,
+and the next one finishes. -/
+theorem returns_of_outcome {m : Machine} {k : Nat} (hk : stepN k m = some (after k m))
+    (hd : stepFn (after k m) = .done (outcome (after k m)).1 (outcome (after k m)).2) :
+    Books.Returns m (outcome (after k m)).1 (outcome (after k m)).2 :=
+  Contracts.returns_of_outcome hk hd
+
+/-- `m`, holding the value `v` in place of whatever it held. -/
+def withValue (m : Machine) (v : Value) : Machine := { m with ctl := .value v }
+
+/-- **Carrying on past a value the kernel cannot compute.** The kernel runs `k` transitions
+to `m₁`, which holds a value it cannot reduce, such as the last element of an array of
+unknown length. Once a proof has shown what that value is, the run continues from `m₁`
+holding the simpler value. -/
+theorem returns_of_value {m m₁ m' : Machine} {k : Nat} {u w r : Value}
+    (h : stepN k m = some m₁) (hc : m₁.ctl = .value u) (hu : u = w)
+    (hr : Books.Returns (withValue m₁ w) r m') : Books.Returns m r m' := by
+  have : m₁ = withValue m₁ w := by
+    subst hu; cases m₁; simp_all [withValue]
+  obtain ⟨f, hf⟩ := hr
+  refine ⟨k + f, ?_⟩
+  rw [run_of_stepN h, this]
+  exact hf
+
+end Books.Contracts.Denotation
