@@ -528,8 +528,15 @@ module ContractExtract
                 "#{where}: cannot read the sig"
         end
 
-        hash = params.arguments&.arguments&.first
-        (hash&.elements || []).each do |assoc|
+        args = params.arguments&.arguments || []
+        hash = args.first
+        unless args.length == 1 && (hash.is_a?(Prism::KeywordHashNode) || hash.is_a?(Prism::HashNode)) &&
+               hash.elements.all? { |a| a.is_a?(Prism::AssocNode) && a.key.is_a?(Prism::SymbolNode) }
+          raise Unsupported, "#{where}: the sig's `params` must name each parameter, as in " \
+                             "`params(x: Integer)`"
+        end
+
+        hash.elements.each do |assoc|
           named[assoc.key.unescaped] = assoc.value.slice
         end
       end
@@ -661,7 +668,8 @@ module ContractExtract
     end
 
     def rel(path)
-      Pathname.new(path).relative_path_from(@root ? Pathname.new(@root) : Pathname.pwd).to_s
+      relative = Pathname.new(path).relative_path_from(@root ? Pathname.new(@root) : Pathname.pwd).to_s
+      relative.start_with?("../") ? path : relative
     rescue ArgumentError
       path
     end

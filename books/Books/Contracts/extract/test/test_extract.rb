@@ -175,6 +175,8 @@ class TestExtract < Minitest::Test
       "plain parameters" => contract_in("pre { |x, *y| true }\n  def self.f(x) = x"),
       "the pre block is empty" => contract_in("pre { |x| }\n  def self.f(x) = x"),
       "cannot read the sig" => contract_in("pre { |x| true }\n  def self.f(x) = x", sig: "sig { 1; 2 }"),
+      "must name each parameter" => contract_in("pre { |x| true }\n  def self.f(x) = x",
+                                                sig: "sig { params(Integer).returns(Integer) }"),
       "one Array literal" => contract_in("modifies { |x| K::LOG }\n  def self.f(x) = x"),
       "not defined at the top level" => contract_in("modifies { |x| [LOG] }\n  def self.f(x) = x"),
       "the modifies block reads @v" => contract_in("modifies { |x| [@v] }\n  def self.f(x) = x")
