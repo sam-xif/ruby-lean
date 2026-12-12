@@ -124,6 +124,7 @@ types:
 | `Integer` | `n : Int` | the literal `n` |
 | `String` | `s : String` | the literal `"s"`, a new String |
 | a class `K` of the program | the variables of `K#initialize`'s arguments | `K.new(…)` |
+| `T::Array[Integer]` | see [below](#contracts-with-an-array) | any array of integers |
 
 A class argument needs a `sig` on `K#initialize`, whose argument types are again
 from this table; a class built from itself is declined. So for
@@ -147,12 +148,11 @@ so a method that changes its argument can say so with `modifies { |p| [p] }`
 ([`Geometry.shift`](examples/arith/lib/geometry.rb)). A result may also be an
 instance of a class of the program; the postcondition then checks `is_a?`.
 
-## Contracts stated with `denM` (by hand, for now)
+## Contracts with an Array
 
-[`Denotation.lean`](Denotation.lean) states a contract a second way, with the
-type-soundness book's `denM`, which says which values inhabit a type at a given
-machine. The tool doesn't produce these statements yet; three are written and
-proved by hand in [`DenotationExamples.lean`](DenotationExamples.lean).
+A contract whose `sig` has a `T::Array[Integer]` argument or result is stated
+another way, with the type-soundness book's `denM`, which says which values
+inhabit a type at a given machine ([`Denotation.lean`](Denotation.lean)):
 
 ```
 ∀ machine m of the world, ∀ arguments a with denM τᵢ m aᵢ, pre accepts at m →
@@ -163,9 +163,9 @@ How it differs from the statement above:
 
 - **An argument is any value of its `sig` type.** An `Array[Integer]` argument
   is an array of any length.
-- **The postcondition runs in the machine the call left.** It sees the arguments
-  as the call changed them: `add(a, x)` pushes `x`, and its postcondition
-  `a.last == x` is about that push.
+- **The postcondition runs in the machine the call left.** `Lists.add(a, x)` in
+  [`examples/arrays`](examples/arrays/main.rb) pushes `x`, and its
+  postcondition `a.last == x` is about that push.
 - **The return type is a fact proved in Lean** (`denM τᵣ m' v`), not an `is_a?`
   check.
 
@@ -178,11 +178,23 @@ every read of a class, a method or an argument reduces. A proof turns
 (`den_int_array`) and evaluates with `ns` unknown. Where the kernel can't go on,
 such as at the last element of an array of unknown length, the proof shows what
 the value is, and `returns_of_value` carries the run on from there.
+[`Proved/ListsAdd.lean`](Proved/ListsAdd.lean) is one such proof, and
+[`DenotationExamples.lean`](DenotationExamples.lean) has three more, written by
+hand.
 
-Not covered yet: an argument array at any other id, or one with a singleton
-class or instance variables; two arguments that are the same array; a machine
-other than "just after the definitions ran"; and anything that needs induction
-over the array, such as a loop over it or a sort.
+The extractor writes four small programs for such a contract: the definitions,
+and the precondition, the call and the postcondition, each with its parameters
+assigned `nil` first so the desugarer reads them as locals. The statement drops
+those assignments again (`body`). Tests run the usual pre- and postcondition
+programs, with array literals in place of the arguments.
+
+The other arguments of such a contract must be Integers, and its result an
+Integer, a Boolean, `nil`, an Array of Integers, or `void`. It must be a
+`def self.` method with no `modifies` block. Not covered yet: an argument array
+at any other id, or one with a singleton class or instance variables; two
+arguments that are the same array; a machine other than "just after the
+definitions ran"; and anything that needs induction over the array, such as a
+loop over it or a sort.
 
 ## What the tool does, contract by contract
 
@@ -295,9 +307,11 @@ prover.
 
 ## Limits
 
-- Arguments are `Integer`, `String`, or instances of the program's classes built
-  by their typed `initialize`; results are `Integer`, `String`, `T::Boolean`,
-  `NilClass`, an instance of the program's class, or `void`. Parameters must be
+- Arguments are `Integer`, `String`, `T::Array[Integer]`, or instances of the
+  program's classes built by their typed `initialize`; results are `Integer`,
+  `String`, `T::Boolean`, `NilClass`, `T::Array[Integer]`, an instance of the
+  program's class, or `void`. A contract with an Array has the narrower list in
+  [Contracts with an Array](#contracts-with-an-array). Parameters must be
   required and positional.
 - Instance methods are called on `Owner.new` with no arguments, so their owner
   must be a class whose `initialize` takes none.
