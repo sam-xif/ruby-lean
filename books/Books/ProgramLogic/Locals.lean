@@ -1,4 +1,5 @@
 import Books.ProgramLogic.Triple
+import Books.TypeSoundness.Denotation.Local
 
 /-!
 # Local variables in assertions
@@ -8,6 +9,10 @@ frame, following `for`'s alias and a block's captured frames. Both look only at
 the frames and the frame stack, so they do not see what is in flight: reading a
 local of `idle m` is reading it of `m`, and binding one commutes with clearing the
 control (`getLocal_ctl`, `setLocal_ctl`).
+
+Reading back a local just bound needs the running frame to exist and not to be a
+`for` alias (`FrameReady`), which binding keeps. Binding one local leaves the
+others as they were (`getLocal_setLocal_ne`, from the type-soundness book).
 -/
 set_option autoImplicit false
 namespace Books.ProgramLogic
@@ -63,5 +68,25 @@ theorem getLocal_idle (m : Machine) (x : String) : (idle m).getLocal x = m.getLo
 theorem idle_setLocal (m : Machine) (x : String) (v : Value) :
     idle (m.setLocal x v) = (idle m).setLocal x v :=
   (setLocal_ctl m _ _ x v).symm
+
+/-- The running frame exists and is not an alias for another. A method body's
+    frame is one. -/
+def FrameReady (m : Machine) : Prop :=
+  m.stack.headD 0 < m.frames.size ∧ (m.frames.getD (m.stack.headD 0) default).localAlias = none
+
+theorem FrameReady.setLocal {m : Machine} (h : FrameReady m) (x : String) (v : Value) :
+    FrameReady (m.setLocal x v) := by
+  rw [Checker.Soundness.setLocal_eq_setAt]
+  refine ⟨?_, ?_⟩
+  · rw [Checker.Soundness.setAt_framesSize, Checker.Soundness.setAt_stack]; exact h.1
+  · rw [Checker.Soundness.setAt_stack, Checker.Soundness.setAt_localAlias]; exact h.2
+
+theorem getLocal_setLocal_self {m : Machine} (h : FrameReady m) (x : String) (v : Value) :
+    (m.setLocal x v).getLocal x = v :=
+  Checker.Soundness.getLocal_setLocal_self m x v h.1 h.2
+
+theorem getLocal_setLocal_ne (m : Machine) {x y : String} (v : Value) (hy : y ≠ x) :
+    (m.setLocal x v).getLocal y = m.getLocal y :=
+  Checker.Soundness.getLocal_setLocal_ne m x v hy
 
 end Books.ProgramLogic
