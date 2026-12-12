@@ -22,6 +22,7 @@ import logging
 import threading
 import traceback
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 
 from . import falsify, lean
@@ -84,15 +85,22 @@ def statement_hash(h: lean.Header) -> str:
 
 
 def first_look(h: lean.Header) -> str:
-    """Where each program first stops for the kernel: the agent's starting point."""
+    """Where each program first stops for the kernel: the agent's starting point.
+    The three surveys run as separate Lean processes, at once."""
     fn = f"fun {h.binder} => " if h.params else ""
-    code = (
-        f"#kernel_steps 20000 ({fn}start ({h.apply('pre')}))\n"
-        f"#kernel_steps 20000 ({fn}start ({h.apply('post')}))\n"
-        f"#kernel_steps 20000 ({fn}start ({h.apply('setup')}))\n"
+    codes = [f"#kernel_steps 20000 ({fn}start ({h.apply(p)}))\n" for p in ("pre", "post", "setup")]
+    event = lean.cancel_event()
+
+    def survey(code: str) -> str:
+        with lean.cancellation(event):
+            return lean.explore(h, code)
+
+    with ThreadPoolExecutor(max_workers=len(codes)) as pool:
+        outs = list(pool.map(survey, codes))
+    return "\n\n".join(
+        f"```lean\n{code}```\n\nanswered:\n\n```\n{out[:2000]}\n```"
+        for code, out in zip(codes, outs, strict=True)
     )
-    out = lean.explore(h, code)
-    return f"```lean\n{code}```\n\nanswered:\n\n```\n{out[:6000]}\n```"
 
 
 def prove_contract(

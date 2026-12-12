@@ -497,6 +497,11 @@ def cancellation(event: threading.Event | None):
         _local.cancel = old
 
 
+def cancel_event() -> threading.Event | None:
+    """This thread's cancel event, to hand to work it starts on other threads."""
+    return getattr(_local, "cancel", None)
+
+
 def cancelled() -> bool:
     event = getattr(_local, "cancel", None)
     return bool(event and event.is_set())

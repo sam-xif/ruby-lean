@@ -110,6 +110,57 @@ end Books
 namespace Books
 open Lean Elab Command Meta RubyCore RubyCore.Interp
 
+/-- Up to `fuel` transitions from `m`, counted: the count and the machine reached
+    when the run finishes, raises, gates or runs out of fuel. On a machine whose
+    next step depends on a value the kernel cannot decide, the kernel's reduction
+    stops partway instead; `#kernel_steps` uses both. -/
+def walk : Nat → Nat → Machine → Nat × Machine
+  | 0, n, m => (n, m)
+  | fuel + 1, n, m =>
+    match stepFn m with
+    | .next m' => walk fuel (n + 1) m'
+    | _ => (n, m)
+
+/-- The number a closed `Nat` term reduces to, if the kernel reduces it to a literal. -/
+private def natValue (env : Environment) (lctx : LocalContext) (e : Lean.Expr) :
+    MetaM (Option Nat) := do
+  let e ← ofExceptKernelException (Kernel.whnf env lctx e)
+  return e.rawNatLit? <|> e.nat?
+
+/-- How far the kernel can run `body`, in at most `goal` transitions, and the
+    machine it reaches there.
+
+    One reduction of `walk` answers when the run finishes, raises or uses up the
+    fuel: that is one pass over the run. When the kernel gets stuck instead, the
+    count is searched for, from checkpoints: each probe starts from the furthest
+    machine reached so far, in chunks that double after a success and halve after
+    a failure, so no probe runs the program from the start again. (Each kernel call
+    has its own cache, so a probe from the start would redo every step.) -/
+private def kernelReach (goal : Nat) (body : Lean.Expr) : MetaM (Nat × Lean.Expr) := do
+  let env ← getEnv
+  let lctx ← getLCtx
+  let r ← ofExceptKernelException
+    (Kernel.whnf env lctx (mkApp3 (mkConst ``walk) (mkNatLit goal) (mkNatLit 0) body))
+  if r.isAppOfArity ``Prod.mk 4 then
+    if let some n ← natValue env lctx r.appFn!.appArg! then
+      return (n, r.appArg!)
+  let mut cur := body
+  let mut total : Nat := 0
+  let mut limit : Nat := goal   -- no run from `cur` gets past `limit` transitions in all
+  let mut chunk : Nat := 8
+  while total < limit do
+    let c := min chunk (limit - total)
+    let p ← ofExceptKernelException
+      (Kernel.whnf env lctx (mkApp2 (mkConst ``stepN) (mkNatLit c) cur))
+    if p.isAppOfArity ``Option.some 2 then
+      cur := p.appArg!
+      total := total + c
+      chunk := chunk * 2
+    else
+      limit := total + c - 1
+      chunk := max 1 (c / 2)
+  return (total, cur)
+
 /-- `#kernel_steps k m`: run up to `k` transitions from `m` with the kernel and
     say where the kernel first cannot decide the next one. `m` may be a function
     (`fun (b n : Int) => …`), whose arguments are then left symbolic. This is how
@@ -119,26 +170,17 @@ elab "#kernel_steps " k:num m:term : command => liftTermElabM do
   Term.synthesizeSyntheticMVarsNoPostponing
   let m ← instantiateMVars m
   lambdaTelescope m fun _ body => do
-    let env ← getEnv
-    let lctx ← getLCtx
-    -- One kernel call per probe, so that the kernel's cache covers the whole run.
-    let runs (j : Nat) : MetaM Bool := do
-      let r ← ofExceptKernelException
-        (Kernel.whnf env lctx (mkApp2 (mkConst ``stepN) (mkNatLit j) body))
-      return r.isAppOfArity ``Option.some 2
-    if ← runs k.getNat then
+    let (n, _) ← kernelReach k.getNat body
+    if n == k.getNat then
       logInfo m!"ran {k.getNat} transitions"
       return
-    -- the largest `j` for which `stepN j m` still runs
-    let mut lo := 0
-    let mut hi := k.getNat
-    while lo + 1 < hi do
-      let mid := (lo + hi) / 2
-      if ← runs mid then lo := mid else hi := mid
+    -- Named as `(stepN n m).getD default`, not by the checkpoint's own term, so the
+    -- stuck step reads in terms of the run that reaches it.
     let reached ← mkAppM ``Option.getD
-      #[mkApp2 (mkConst ``stepN) (mkNatLit lo) body, ← mkAppOptM ``default #[mkConst ``Machine, none]]
-    let r ← ofExceptKernelException (Kernel.whnf env lctx (mkApp (mkConst ``stepFn) reached))
-    logInfo m!"stopped after {lo} transitions; the next one reduces to:\n{(toString (← ppExpr r)).take 3000}"
+      #[mkApp2 (mkConst ``stepN) (mkNatLit n) body, ← mkAppOptM ``default #[mkConst ``Machine, none]]
+    let r ← ofExceptKernelException
+      (Kernel.whnf (← getEnv) (← getLCtx) (mkApp (mkConst ``stepFn) reached))
+    logInfo m!"stopped after {n} transitions; the next one reduces to:\n{(toString (← ppExpr r)).take 3000}"
 
 /-- `#kernel_whnf e`: the kernel's weak-head normal form of `e`. -/
 elab "#kernel_whnf " e:term : command => liftTermElabM do
