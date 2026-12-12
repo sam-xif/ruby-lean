@@ -130,9 +130,9 @@ def OperandsThen (f : Int → Int → Value) (Q : Post) (v : Value) : Post := fu
     J W P (.send (some a) op [b] none) Q :=
   (hJ.rule int_binop) W P A (OperandsThen f Q) Q op f a b hop hb ha hb' (fun _ _ _ h => h)
 
-@[triple_rule] theorem back_const_top {Q : Post} {n : String} {v : Value}
-    (hn : TopConst W n v) : J W (fun m => TopLevel m ∧ Q v m) (.const n) Q :=
-  (hJ.rule const_top) W _ Q n v hn (fun _ h => h)
+@[triple_rule] theorem back_const_top {P : Assn} {Q : Post} {n : String} {v : Value}
+    (hn : TopConst W n v) (h : ∀ m, P m → TopLevel m ∧ Q v m) : J W P (.const n) Q :=
+  (hJ.rule const_top) W P Q n v hn h
 
 @[triple_rule] theorem back_call {P : Assn} {A : Post} {Q : Post} {a : Expr} {meth : String}
     {es : List Expr} {G : Type} {pre : G → Value → List Value → Assn}

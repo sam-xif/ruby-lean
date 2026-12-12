@@ -20,6 +20,9 @@ call):
   return type;
 * the postcondition's triple, given `R` of the result, returns a truthy value.
 
+What is known of the starting machine beyond the world (`I`: what the array
+arguments hold, for one) is passed to the precondition's and the call's triples.
+
 The world `W` must not depend on the frames, since each program runs in a frame of
 its own.
 -/
@@ -54,29 +57,32 @@ theorem topLevel_bindIn (m : Machine) (names : List String) (args : List Value) 
     TopLevel (idle (bindIn m names args e)) := by
   simp [TopLevel, bindIn, idle, Machine.currentFrame]
 
-/-- **A contract, from triples for its three programs.** -/
+/-- **A contract, from triples for its three programs.** `I` is what is known of the
+    starting machine `m` (its arguments' contents, say), and `R` what the call
+    establishes of its result; both are about the heap, not the frames. -/
 theorem holdsAt_of_triples {W : Assn} (hW : FrameFree W) {m : Machine} (hc : RootClean m)
     (hw : W (idle m)) {args : List Value} {params : List Checker.Ty} {ret : Checker.Ty}
-    {call pre post : Expr} {preParams postParams : List String} (Pin : Prop)
-    (R : Value → Prop)
+    {call pre post : Expr} {preParams postParams : List String}
+    (I : Assn) (hIF : FrameFree I) (hI : I (idle m)) (Pin : Prop) (R : Post)
+    (hRF : ∀ v, FrameFree (R v))
     (hpren : preParams.Nodup) (hpostn : postParams.Nodup) (hargn : (argNames args.length).Nodup)
     (hpre : Typed m params args →
-      Triple W (Entered preParams args) pre (fun v _ => v.truthy = true → Pin))
+      Triple W (fun m => Entered preParams args m ∧ I m) pre (fun v _ => v.truthy = true → Pin))
     (hcall : Typed m params args → Pin →
-      Triple W (fun m => TopLevel m ∧ Entered (argNames args.length) args m) call
-        (fun v _ => R v))
-    (hret : ∀ m v, R v → denM ret m v)
-    (hpost : ∀ v, R v →
-      Triple W (Entered postParams (args ++ [v])) post (fun w _ => w.truthy = true)) :
+      Triple W (fun m => TopLevel m ∧ Entered (argNames args.length) args m ∧ I m) call R)
+    (hret : ∀ m v, R v (idle m) → denM ret m v)
+    (hpost : ∀ v, Triple W (fun m => Entered postParams (args ++ [v]) m ∧ R v m) post
+      (fun w _ => w.truthy = true)) :
     HoldsAt m args params ret call preParams pre postParams post := by
   rintro htyped ⟨v₀, m₀, hr₀, ht₀⟩
   obtain ⟨v₁, m₁, f₁, -, -, -, hq₁⟩ := hpre htyped (bindIn m preParams args pre) hc
-    (hW _ _ _ hw) (entered_bindIn m args pre hpren)
+    (hW _ _ _ hw) ⟨entered_bindIn m args pre hpren, hIF _ _ _ hI⟩
   have hpin : Pin := hq₁ (returns_det hr₀ f₁.returns ▸ ht₀)
   obtain ⟨v, m', f, hc', -, hw', hR⟩ := hcall htyped hpin (bindIn m _ args call) hc
-    (hW _ _ _ hw) ⟨topLevel_bindIn m _ args call, entered_bindIn m args call hargn⟩
-  obtain ⟨w, m'', f', -, -, -, hq'⟩ := hpost v hR (bindIn m' postParams (args ++ [v]) post)
-    hc' (hW _ _ _ hw') (entered_bindIn m' _ post hpostn)
+    (hW _ _ _ hw)
+    ⟨topLevel_bindIn m _ args call, entered_bindIn m args call hargn, hIF _ _ _ hI⟩
+  obtain ⟨w, m'', f', -, -, -, hq'⟩ := hpost v (bindIn m' postParams (args ++ [v]) post)
+    hc' (hW _ _ _ hw') ⟨entered_bindIn m' _ post hpostn, hRF _ _ _ _ hR⟩
   exact ⟨v, m', f.returns, hret _ _ hR, w, m'', f'.returns, hq'⟩
 
 end Books.ProgramLogic

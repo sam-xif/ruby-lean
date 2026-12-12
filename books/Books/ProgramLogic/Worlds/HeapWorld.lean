@@ -1,4 +1,5 @@
 import Books.ProgramLogic.World
+import Books.ProgramLogic.Method
 
 /-!
 # Worlds given by a heap
@@ -9,7 +10,8 @@ heap as `H₀`'s objects `++ extra` lets the kernel read `H₀`'s classes and me
 tables with `extra` unknown, so a fact such as `IntBinop` is one evaluation of
 `invoke` (`IntBinop.of_grownHeap`).
 
-Binding a local keeps the world, and so does allocating an object.
+Binding a local keeps the world, and so does allocating an object. It reads only
+the heap, so pushing or popping a frame keeps it too (`HeapWorld.frameFree`).
 -/
 set_option autoImplicit false
 namespace Books.ProgramLogic
@@ -47,5 +49,16 @@ theorem IntBinop.of_grownHeap {H₀ : Heap} {op : String} {f : Int → Int → V
   intro m site x y ⟨extra, he⟩
   rw [eq_withHeap (m := m) he]
   exact h m site x y extra
+
+theorem HeapWorld.frameFree (H₀ : Heap) : FrameFree (HeapWorld H₀) :=
+  fun _ _ _ h => h
+
+/-- A `TopConst` fact for a heap world, from `Object`'s constants in `H₀`. -/
+theorem TopConst.of_grownHeap {H₀ : Heap} {n : String} {v : Value}
+    (h : ∀ extra : List RubyCore.Object, constOwn (grownHeap H₀ extra) Boot.objectId n = some v) :
+    TopConst (HeapWorld H₀) n v := by
+  intro m ⟨extra, he⟩
+  rw [show (idle m).heap = m.heap from rfl] at he
+  rw [he]; exact h extra
 
 end Books.ProgramLogic

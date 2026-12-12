@@ -39,6 +39,27 @@ def MethodEntry (W : Assn) (recv : Value) (meth : String) (ps : List String) (bo
       fr.locals = ps.zip args ++ rest ∧
       Interp.invoke m recv site meth args none [] = .next (enter m fr body)
 
+/-- The frame the model's `enterUserMethod` makes for `md`, a method whose parameters
+    are the required `ps` only: the parameters bound to the arguments, then the
+    body's own locals bound to `nil`. A world's `MethodEntry` fact is checked against
+    the model, so a difference here makes that fact fail to check, not hold falsely. -/
+def methodFrame (recv : Value) (meth : String) (md : MethodDef) (ps : List String)
+    (args : List Value) : Frame :=
+  { self := recv, locals := ps.zip args ++ md.declared.map (fun n => (n, Value.nil)),
+    defmod := md.definee.getD md.owner, methodOwner := some md.owner,
+    definitionFrame := md.definitionFrame, kind := .method, meth := md.superName.getD meth,
+    superScope := md.superScope, runParams := md.params, runFromDM := md.fromBlock,
+    cref := md.cref, captured := md.capturedFrame, libraryOrigin := md.fromPrelude }
+
+/-- A `MethodEntry` fact, from the dispatch entering `methodFrame`. -/
+theorem MethodEntry.of_frame {W : Assn} {r : Value} {meth : String} {ps : List String}
+    {body : Expr} (md : MethodDef)
+    (h : ∀ (m : Machine) (site : SendSite) (args : List Value), W (idle m) →
+      args.length = ps.length →
+      Interp.invoke m r site meth args none [] = .next (enter m (methodFrame r meth md ps args) body)) :
+    MethodEntry W r meth ps body :=
+  fun m site args hw hlen => ⟨_, _, rfl, rfl, h m site args hw hlen⟩
+
 /-- Each name of `ps` is bound to the value at its place in `args`. -/
 def Binds : List String → List Value → Assn
   | x :: xs, v :: vs => fun m => m.getLocal x = v ∧ Binds xs vs m

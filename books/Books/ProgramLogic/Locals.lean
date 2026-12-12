@@ -102,4 +102,11 @@ theorem frameReady_of_frames {m m' : Machine} (hf : m'.frames = m.frames)
     (hs : m'.stack = m.stack) (h : FrameReady m) : FrameReady m' := by
   unfold FrameReady; rw [hf, hs]; exact h
 
+/-- Binding a local changes only the frames. -/
+@[simp] theorem setLocal_heap (m : Machine) (x : String) (v : Value) :
+    (m.setLocal x v).heap = m.heap := rfl
+
+@[simp] theorem setLocal_stack (m : Machine) (x : String) (v : Value) :
+    (m.setLocal x v).stack = m.stack := rfl
+
 end Books.ProgramLogic
