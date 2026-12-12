@@ -278,12 +278,16 @@ For a typed contract the prover first writes the standard proof itself
 ([`prover/skeleton.py`](prover/skeleton.py)): the derivations, the method's
 specification and the assembly have the same form for every contract, and
 `logic_vc` does the routine part of each verification condition (parameter
-reads, calls to field readers, operands). What depends on the method is its
-answer and what its precondition establishes, which the prover reads off the
-method's body and the precondition program when they are Integer arithmetic on
-the parameters and their fields. If the proof checks, the contract is proved with
-no agent: `ThreeDPlane.dot`, over two three-field points, is proved in 12 s from
-upload, testing included. Otherwise the agent starts from that proof, with `sorry`
+reads, calls to field readers, operands, both cases of a branch). What depends on
+the method is its answer and what its precondition establishes, which the prover
+reads off the method's body and the precondition program when they are Integer
+arithmetic on the parameters and their fields, with `if`s. If the proof checks,
+the contract is proved with no agent: `ThreeDPlane.dot`, over two three-field
+points, is proved in 11 s from upload, testing included, and `Plane.bigger`
+(`p.x > p.y ? p.x : p.y`, with the postcondition `r >= p.x && r >= p.y`) in
+10 s, and `Arith.clamp`, whose postcondition needs its precondition, in 14 s.
+The precondition's fact reaches the postcondition with the call's answer. A loop
+is left to the agent, with `result` a hole: `Arith.sum_to` reaches it in 8.5 s. Otherwise the agent starts from that proof, with `sorry`
 where the prover could not write a part and Lean's messages, and completes it.
 
 The agent is taught both ways and may mix them: a fact the logic needs can be

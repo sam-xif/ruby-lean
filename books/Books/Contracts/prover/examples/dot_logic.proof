@@ -1,5 +1,3 @@
-open Checker.Soundness (isIntV ivarOf denSpineFrom)
-
 /-! The standard proof, written by the prover (`prover/skeleton.py`). -/
 
 /-- The world of the proof, at the statement's Integers. -/

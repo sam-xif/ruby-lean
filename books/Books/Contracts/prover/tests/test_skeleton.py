@@ -37,6 +37,9 @@ def test_integer_arithmetic_on_fields_and_parameters():
     assert ev(send(lvar("n"), ">=", ["(RubyCore.Expr.int 0)"])) == "(n ≥ 0)"
     assert ev("RubyCore.Expr.seq [RubyCore.Expr.nil, RubyCore.Expr.tru]") == "True"
     assert ev("RubyCore.Expr.int (-2)") == "(-2)"
+    cond = send(send(lvar("p"), "x", []), ">", [lvar("n")])
+    branch = f"(RubyCore.Expr.if' {cond} {lvar('n')} (some (RubyCore.Expr.int 0)))"
+    assert ev(branch) == "(if (p_x > n) then n else 0)"
 
 
 @pytest.mark.parametrize(
@@ -46,6 +49,10 @@ def test_integer_arithmetic_on_fields_and_parameters():
         (lvar("total"), "the local `total`"),
         (send(lvar("n"), "/", ["(RubyCore.Expr.int 2)"]), "the call `/`"),
         ("(RubyCore.Expr.if' RubyCore.Expr.tru RubyCore.Expr.nil none)", "Expr.if'"),
+        (
+            "(RubyCore.Expr.if' RubyCore.Expr.tru RubyCore.Expr.nil (some (RubyCore.Expr.int 1)))",
+            "Expr.nil",
+        ),
     ],
 )
 def test_what_is_left_to_the_agent(text, why):
@@ -61,7 +68,7 @@ theorem method_entry : MethodEntry W ownerV "dot" ["p", "n"] methBody := by
   sorry
 
 def preProgram : Expr :=
-  RubyCore.Expr.seq [RubyCore.Expr.tru]
+  RubyCore.Expr.seq [{pre}]
 
 theorem int_mul : IntBinop W "*" (fun x y => .int (x * y)) := sorry
 
@@ -73,9 +80,9 @@ theorem reader_x (p_x p_y : Value) :
 """
 
 
-def object_header(body: str) -> lean.Header:
+def object_header(body: str, pre: str = "RubyCore.Expr.tru") -> lean.Header:
     c = object_contract()
-    return lean.Header("PlaneDot", ["p_x", "p_y", "n"], [], HEADER.format(body=body), c,
+    return lean.Header("PlaneDot", ["p_x", "p_y", "n"], [], HEADER.format(body=body, pre=pre), c,
                        types=["Value", "Value", "Value"], typed=True)  # fmt: skip
 
 
@@ -94,6 +101,21 @@ def test_the_standard_proof_for_an_object_argument():
     assert "obtain ⟨n, rfl⟩ : ∃ i, n = .int i" in text
     assert "(fun _ _ => (call_triple p_x p_y n).sound)" in text
     assert "sorry" not in text
+
+
+def test_a_branch_is_an_if_and_the_precondition_reaches_the_postcondition():
+    cond = send(send(lvar("p"), "x", []), ">", [lvar("n")])
+    body = f"(RubyCore.Expr.if' {cond} {lvar('n')} (some (RubyCore.Expr.int 0)))"
+    h = object_header(body, pre=send(lvar("n"), ">=", ["(RubyCore.Expr.int 0)"]))
+    sk = skeleton.generate(h)
+    assert sk.holes == []
+    text = sk.text
+    assert "def result (p_x p_y n : Int) : Value := .int (if (p_x > n) then n else 0)" in text
+    assert "def Pin (p_x p_y n : Int) : Prop := (n ≥ 0)" in text
+    # The call's answer carries the precondition's fact to the postcondition.
+    assert "call (fun v _ => v = result p_x p_y n ∧ Pin p_x p_y n)" in text
+    assert "m ∧ v = result p_x p_y n ∧ Pin p_x p_y n)\n      post" in text
+    assert "(fun _ v hv => hv.1 ▸ den_int _)" in text
 
 
 def test_what_the_prover_cannot_read_is_a_hole():

@@ -488,10 +488,22 @@ What Lean says about it, after the header:
 {messages[-6000:].strip() or "(nothing)"}
 ```
 
-Each `logic_vc` leaves only what it could not close: for a branch (`if`), give the
-condition's cases; for a loop, an invariant. `result` is the method's answer as a
-function of the theorems' Integers, and `Pin` what the precondition program
-establishes, which the method may assume.
+`result` is the method's answer as a function of the theorems' Integers, and
+`Pin` what the precondition program establishes, which the method may assume.
+Errors in a theorem that uses a `sorry` above it (the post triple and `proof` use
+`result`) are usually that hole's, not their own: fill the holes first.
+
+Each `logic_vc` leaves only what it could not close, already reduced: parameter
+reads rewritten, readers called, branches split with the condition as a
+hypothesis (`p_y < p_x`, `¬ p_y < p_x`), Integer comparisons unfolded. What is
+left is usually an Integer fact. Close it after the `logic_vc` with `omega`,
+`simp [h]`, `split <;> omega` or `ac_rfl`; `all_goals` reaches every goal it
+left. If a goal still has `CallThen`, `OperandsThen` or `Branches` in it, `repeat
+vc_step` continues the walk from it, and `vc_finish` tries the finishes above.
+Do not read the tactic's source to learn this.
+
+Every name the proof needs is opened in the header. A `run_lean` block you keep
+is seen by later runs; `check_proof` needs only `proof` if the rest is kept.
 """
     return f"""Prove the contract of `{c["owner"]}{"." if c["kind"] == "singleton" else "#"}{c["method"]}`.
 

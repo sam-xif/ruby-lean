@@ -517,7 +517,7 @@ machine after its definitions, then one Array per array argument, then any objec
 -/
 namespace {module_name(name)}
 open RubyCore RubyCore.Interp Books Books.Contracts Books.Contracts.Denotation
-open Checker.Soundness (denM arrElems?)
+open Checker.Soundness (denM arrElems? isIntV ivarOf denSpineFrom)
 open Books.Contracts.MachineTerm (classPayload)
 open Books.ProgramLogic
 

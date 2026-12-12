@@ -122,6 +122,10 @@ def evaluate(term, env: dict[str, str], readers: dict[tuple[str, str], str]) -> 
         return evaluate(items[-1], env, readers)
     if h == "Expr.tru":
         return "True"
+    if h == "Expr.if'" and _head(term[3]) == "some":
+        c = evaluate(term[1], env, readers)
+        a, b = evaluate(term[2], env, readers), evaluate(term[3][1], env, readers)
+        return f"(if {c} then {a} else {b})"
     if h == "Expr.int":
         n = term[1]
         return f"({n})" if n < 0 else str(n)
@@ -259,6 +263,9 @@ def generate(h: lean.Header) -> Skeleton | None:
     with_pin = pin != "True"
     pin_pre = f" ∧ Pin {ints}" if with_pin else ""
     hpin = f" (hpin : Pin {ints})" if with_pin else ""
+    # What the call establishes of its answer, for the postcondition: the answer,
+    # and the precondition's fact, which the postcondition may need.
+    answer = f"v = result {ints}" + pin_pre
 
     if objs:
         intro_vals = " ".join(lean.world.obj_vals(objs))
@@ -287,9 +294,7 @@ def generate(h: lean.Header) -> Skeleton | None:
         for p in params
     )
 
-    text = f"""open Checker.Soundness (isIntV ivarOf denSpineFrom)
-
-/-! The standard proof, written by the prover (`prover/skeleton.py`). -/
+    text = f"""/-! The standard proof, written by the prover (`prover/skeleton.py`). -/
 
 /-- The world of the proof, at the statement's Integers. -/
 abbrev IW {binder} : Assn := {world_def}
@@ -330,7 +335,7 @@ theorem call_triple {binder}{hpin} :
     Derivable registry (IW {ints})
       (fun m => TopLevel m ∧ Entered (argNames {n}) {arglist} m ∧
         LocalsAt ((argNames {n}).zip {arglist}) m ∧ True)
-      call (fun v _ => v = result {ints}) := by
+      call (fun v _ => {answer}) := by
   have := {mono("TopConst", "owner_const")}
   have := method_spec {ints}
   simp only [call, callProgram, body, List.drop, show argNames {n} = {arg_names} from rfl]
@@ -340,12 +345,12 @@ theorem call_triple {binder}{hpin} :
 theorem post_triple {binder} (v : Value) :
     Derivable registry (IW {ints})
       (fun m => Entered {post_ps} ({arglist} ++ [v]) m ∧
-        LocalsAt ({post_ps}.zip ({arglist} ++ [v])) m ∧ v = result {ints})
+        LocalsAt ({post_ps}.zip ({arglist} ++ [v])) m ∧ {answer})
       post (fun w _ => w.truthy = true) := by
 {facts_text}
   simp only [post, postProgram, body, List.drop, List.cons_append, List.nil_append]
   derive_triple
-  all_goals (simp only [result] at *; logic_vc)
+  all_goals (simp only [result{", Pin" if with_pin else ""}] at *; logic_vc)
 
 theorem proof : Statement := by
   intro {" ".join(params)} rest ht
@@ -353,11 +358,11 @@ theorem proof : Statement := by
 {typed_lines}
 {obtains}
   exact holdsAt_of_triples_locals (HeapWorld.frameFree _) {root}
-    (fun _ => True) (fun _ _ _ h => h) trivial (Pin {ints}) (fun v _ => v = result {ints})
+    (fun _ => True) (fun _ _ _ h => h) trivial (Pin {ints}) (fun v _ => {answer})
     (fun _ _ _ _ h => h) (by decide) (by decide) (by simp only [List.length]; decide)
     (fun _ => (pre_triple {ints}).sound)
     (fun _ {"hpin" if with_pin else "_"} => (call_triple {ints}{" hpin" if with_pin else ""}).sound)
-    (fun _ v hv => hv ▸ den_int _)
+    (fun _ v hv => {"hv.1" if with_pin else "hv"} ▸ den_int _)
     (fun v => (post_triple {ints} v).sound) ht
 """
     return Skeleton(text, holes)
