@@ -22,10 +22,10 @@ def TopLevel (m : Machine) : Prop := m.currentFrame.cref = [Boot.objectId]
 theorem const_step (m : Machine) (n : String) (v : Value)
     (hcref : m.currentFrame.cref = [Boot.objectId])
     (hv : constOwn m.heap Boot.objectId n = some v) :
-    Interp.stepFn (resume m (.const n)) = .next { m with ctl := .value v, kont := [] } := by
-  have hl : Interp.lexicalConstant (resume m (.const n)) n = some v := by
-    simp [Interp.lexicalConstant, hcref, resume, hv, List.firstM]
-  show (match Interp.lexicalConstant (resume m (.const n)) n with
+    Interp.stepFn (evalIn m (.const n)) = .next { m with ctl := .value v, kont := [] } := by
+  have hl : Interp.lexicalConstant (evalIn m (.const n)) n = some v := by
+    simp [Interp.lexicalConstant, hcref, evalIn, hv, List.firstM]
+  show (match Interp.lexicalConstant (evalIn m (.const n)) n with
     | some v => _ | none => _) = _
   rw [hl]; rfl
 

@@ -17,8 +17,8 @@ set_option autoImplicit false
 namespace Books.ProgramLogic
 open RubyCore Checker.Soundness
 
-def call : Rule where
-  name := "call"
+def method_call : Rule where
+  name := "method_call"
   form J := ∀ W P (A : Post) (B : Value → List Value → Assn) Q a meth es (G : Type)
     (pre : G → Value → List Value → Assn) (post : G → Value → List Value → Post),
     Spec W meth G pre post → J W P a A → (∀ v, ArgsJ J W (A v) es (B v)) →

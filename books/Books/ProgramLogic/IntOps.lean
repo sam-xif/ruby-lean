@@ -38,6 +38,6 @@ theorem compare_ne_lt (x y : Int) : (compare x y != .lt) = decide (y ≤ x) := b
 theorem int_beq (x y : Int) : (x == y) = decide (x = y) := by
   by_cases h : x = y <;> simp [h]
 
-theorem truthy_bool (b : Bool) : (Value.bool b).truthy = b := by cases b <;> rfl
+theorem bool_truthy (b : Bool) : (Value.bool b).truthy = b := by cases b <;> rfl
 
 end Books.ProgramLogic

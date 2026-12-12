@@ -53,9 +53,9 @@ theorem ArgsJ.run {W : Assn} (recv : Value) (site : SendSite) (op : String) :
         hc₁ hw₁ hA
     refine ⟨v :: vs, m', hk', hc', hs'.trans hs₁, hw', hq, fun a mf hf => ?_⟩
     obtain ⟨m₂, e₂, f₂⟩ := hrun a mf (by simpa using hf)
-    refine ⟨pushK [.argsK recv site op acc es .none] (resume m e), ?_, ?_⟩
+    refine ⟨pushK [.argsK recv site op acc es .none] (evalIn m e), ?_, ?_⟩
     · rw [startArgs_plain _ _ _ _ _ e es _ he]
-      simp [pushK, resume, hk]
+      simp [pushK, evalIn, hk]
     · refine Finishes.pushK [.argsK recv site op acc es .none] (catchFree_argsK _ _ _ _ _ _)
         hc f₁ hc₁ ?_
       have hap := f₁.answerPoint

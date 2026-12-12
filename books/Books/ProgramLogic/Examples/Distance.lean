@@ -70,7 +70,7 @@ theorem body_derivable (W : Assn) (hW : ∀ m x v, W m → W (m.setLocal x v))
     hold integers, in the world of the booted core library. -/
 theorem body_returns (m : Machine) (hc : Checker.Soundness.RootClean m)
     (hw : BootWorld (idle m)) (hp : Pre a b (idle m)) :
-    ∃ r m', Returns (resume m body) (.int r) m' ∧ Good a b r := by
+    ∃ r m', Returns (evalIn m body) (.int r) m' ∧ Good a b r := by
   obtain ⟨v, m', hret, -, r, rfl, hg⟩ :=
     (body_derivable a b BootWorld (fun _ _ _ h => h.setLocal _ _) boot_sub boot_lt).sound.returns
       hc hw hp

@@ -24,12 +24,12 @@ theorem catchFree_seqK (rest : List Expr) : CatchFree [Kont.seqK rest] := by
     the `seq` of them. -/
 theorem seqK_finishes {m m₂ : Machine} {v w : Value} {e : Expr} {rest : List Expr}
     (hc : RootClean m) (hc₂ : RootClean m₂)
-    (h : Finishes (resume m (.seq (e :: rest))) (.val w) m₂) :
+    (h : Finishes (evalIn m (.seq (e :: rest))) (.val w) m₂) :
     Finishes (deliverA (.val v) m [.seqK (e :: rest)]) (.val w) m₂ := by
   cases rest with
   | nil =>
-    have h₁ := Finishes.unstep (m₁ := resume m e) rfl rfl h
-    refine Finishes.step (m₁ := pushK [.seqK []] (resume m e)) rfl rfl ?_
+    have h₁ := Finishes.unstep (m₁ := evalIn m e) rfl rfl h
+    refine Finishes.step (m₁ := pushK [.seqK []] (evalIn m e)) rfl rfl ?_
     refine Finishes.pushK _ (catchFree_seqK _) hc h₁ hc₂ ?_
     have hap := h₁.answerPoint
     refine Finishes.step (m₁ := deliverA (.val w) m₂ []) rfl rfl ?_
@@ -62,7 +62,7 @@ def seq_cons : Rule where
     obtain ⟨v, m₁, f₁, hc₁, hs₁, hw₁, hq₁⟩ := h₁ m hc hw hp
     obtain ⟨w, m₂, f₂, hc₂, hs₂, hw₂, hr₂⟩ := h₂ (idle m₁) hc₁ hw₁ hq₁
     refine ⟨w, m₂, ?_, hc₂, hs₂.trans hs₁, hw₂, hr₂⟩
-    refine Finishes.step (m₁ := pushK [.seqK (e' :: rest)] (resume m e)) rfl rfl ?_
+    refine Finishes.step (m₁ := pushK [.seqK (e' :: rest)] (evalIn m e)) rfl rfl ?_
     exact Finishes.pushK _ (catchFree_seqK _) hc f₁ hc₁ (seqK_finishes hc₁ hc₂ f₂)
 
 end Books.ProgramLogic

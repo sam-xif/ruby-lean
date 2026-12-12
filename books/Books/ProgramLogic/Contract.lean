@@ -37,9 +37,9 @@ theorem returns_det {m m₁ m₂ : Machine} {v w : Value} (h₁ : Returns m v m�
   rcases h₁.run_eq f with h | ⟨_, h⟩ <;> rw [h] at hf <;> cases hf
   rfl
 
-/-- `bindIn` starts its program as `resume` does. -/
+/-- `bindIn` starts its program as `evalIn` does. -/
 theorem bindIn_eq_resume (m : Machine) (names : List String) (args : List Value) (e : Expr) :
-    bindIn m names args e = resume (bindIn m names args e) e := rfl
+    bindIn m names args e = evalIn (bindIn m names args e) e := rfl
 
 theorem frameOf_bindIn (m : Machine) (names : List String) (args : List Value) (e : Expr) :
     frameOf (idle (bindIn m names args e)) =

@@ -77,7 +77,7 @@ theorem body_derivable (W : Assn) (hW : ∀ m x v, W m → W (m.setLocal x v)) :
 /-- **The body returns `result f a`**, from any machine in such a frame. -/
 theorem body_returns (W : Assn) (hW : ∀ m x v, W m → W (m.setLocal x v)) (m : Machine)
     (hc : Checker.Soundness.RootClean m) (hw : W (idle m)) (hp : Before f a (idle m)) :
-    ∃ m', Returns (resume m body) (result f a) m' := by
+    ∃ m', Returns (evalIn m body) (result f a) m' := by
   obtain ⟨v, m', hr, -, rfl⟩ := (body_derivable f a W hW).sound.returns hc hw hp
   exact ⟨m', hr⟩
 

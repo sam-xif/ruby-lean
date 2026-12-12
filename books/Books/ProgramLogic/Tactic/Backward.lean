@@ -19,7 +19,7 @@ be in *backward form*:
   `P` is known, the entailment is a verification condition left to the user.
 
 Most rules are in backward form already, and their lemma here is the rule itself.
-`if_else`, `if_then`, `int_binop` and `call` name an in-between assertion that
+`if_else`, `if_then`, `int_binop` and `method_call` name an in-between assertion that
 is not fixed by later premises, so their lemmas choose it: the condition's
 postcondition says what each branch needs, and the receiver's says what the
 arguments need. An argument list (`ArgsJ`) is derived by its own two lemmas, one
@@ -140,7 +140,7 @@ def OperandsThen (f : Int → Int → Value) (Q : Post) (v : Value) : Post := fu
     (hs : Spec W meth G pre post) (ha : J W P a A)
     (hes : ∀ v, ArgsJ J W (A v) es (CallThen pre post Q v)) :
     J W P (.send (some a) meth es none) Q :=
-  (hJ.rule call) W P A (CallThen pre post Q) Q a meth es G pre post hs ha hes
+  (hJ.rule method_call) W P A (CallThen pre post Q) Q a meth es G pre post hs ha hes
     (fun _ _ _ h => h)
 
 end
@@ -148,6 +148,6 @@ end
 /-! ## Simp lemmas for the verification conditions -/
 
 attribute [triple_simp] getLocal_setLocal_ne getLocal_setLocal_self frameReady_setLocal
-  truthy_bool Branches OperandsThen CallThen ltV gtV leV geV eqV Value.int.injEq Value.bool.injEq
+  bool_truthy Branches OperandsThen CallThen ltV gtV leV geV eqV Value.int.injEq Value.bool.injEq
 
 end Books.ProgramLogic

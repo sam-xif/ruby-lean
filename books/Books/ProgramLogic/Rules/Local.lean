@@ -24,8 +24,8 @@ def local_read : Rule where
     refine ⟨_, _, Finishes.step rfl rfl (Finishes.here rfl), hc, rfl, hw, ?_⟩
     have hq := h _ hp
     rw [getLocal_idle] at hq
-    show Q ((resume m _).getLocal x) (idle m)
-    rw [resume, getLocal_ctl]
+    show Q ((evalIn m _).getLocal x) (idle m)
+    rw [evalIn, getLocal_ctl]
     exact hq
 
 def local_write : Rule where
@@ -37,7 +37,7 @@ def local_write : Rule where
     intro W P Q x e hw' h m hc hw hp
     obtain ⟨v, m₁, f₁, hc₁, hs₁, hw₁, hq₁⟩ := h m hc hw hp
     refine ⟨v, { m₁.setLocal x v with ctl := .value v, kont := [] }, ?_, hc₁, hs₁, ?_, ?_⟩
-    · refine Finishes.step (m₁ := pushK [.asgnK .lvar x] (resume m e)) rfl rfl ?_
+    · refine Finishes.step (m₁ := pushK [.asgnK .lvar x] (evalIn m e)) rfl rfl ?_
       refine Finishes.pushK _ (catchFree_asgnK x) hc f₁ hc₁ ?_
       refine Finishes.step rfl ?_ (Finishes.here rfl)
       show StepResult.next (Interp.withCtl

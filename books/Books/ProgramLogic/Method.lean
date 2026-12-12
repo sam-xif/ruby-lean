@@ -134,8 +134,8 @@ theorem spec_of_body {W : Assn} {r : Value} {meth : String} {ps : List String}
   obtain ⟨v, m₂, f₂, hc₂, hs₂, hw₂, hq₂⟩ :=
     hbody g args m₁ hc hw₁
       ⟨entered_of_frame hready hps (by rw [hfr]; exact hloc), hpreF _ _ _ _ _ hpre⟩
-  have henter : enter m fr body = pushK [.frameK m.frames.size] (resume m₁ body) := by
-    simp [enter, pushK, resume, m₁, hk]
+  have henter : enter m fr body = pushK [.frameK m.frames.size] (evalIn m₁ body) := by
+    simp [enter, pushK, evalIn, m₁, hk]
   refine ⟨v, { m₂ with ctl := .value v, kont := [], stack := m.stack }, ⟨_, hinv, ?_⟩, hc₂, rfl,
     hW _ m₂.frames m.stack hw₂, hpostF _ _ _ _ m₂.frames m.stack hq₂⟩
   rw [henter]

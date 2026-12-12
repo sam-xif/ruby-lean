@@ -55,7 +55,7 @@ theorem body_derivable (W : Assn) (hlt : IntBinop W "<" ltV) (hgt : IntBinop W "
     postcondition. -/
 theorem body_returns (m : Machine) (hc : Checker.Soundness.RootClean m)
     (hw : BootWorld (idle m)) (hp : Pre x lo hi (idle m)) (hle : lo ≤ hi) :
-    ∃ v m', Returns (resume m body) v m' ∧ Post x lo hi v (idle m') := by
+    ∃ v m', Returns (evalIn m body) v m' ∧ Post x lo hi v (idle m') := by
   obtain ⟨v, m', hr, -, hq⟩ :=
     (body_derivable x lo hi BootWorld boot_lt boot_gt hle).sound.returns hc hw hp
   exact ⟨v, m', hr, hq⟩

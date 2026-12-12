@@ -15,7 +15,7 @@ open RubyCore Checker.Soundness
 /-- An expression that steps straight to a value, changing nothing else, has the
     triple `P ⊢ Q v`. -/
 theorem value_step {W P : Assn} {e : Expr} {Q : Post} (v : Value)
-    (hs : ∀ m, Interp.stepFn (resume m e) = .next { m with ctl := .value v, kont := [] })
+    (hs : ∀ m, Interp.stepFn (evalIn m e) = .next { m with ctl := .value v, kont := [] })
     (h : ∀ m, P m → Q v m) : Triple W P e Q := by
   intro m hc hw hp
   exact ⟨v, _, Finishes.step rfl (hs m) (Finishes.here rfl), hc, rfl, hw, h _ hp⟩

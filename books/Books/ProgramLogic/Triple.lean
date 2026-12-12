@@ -39,8 +39,9 @@ abbrev Assn := Machine → Prop
 abbrev Post := Value → Machine → Prop
 
 /-- Start evaluating `e` in machine `m`, with nothing waiting for its value.
-    The same as `Books.Contracts.resume`. -/
-def resume (m : Machine) (e : Expr) : Machine := { m with ctl := .eval e, kont := [] }
+    The same as `Books.Contracts.resume`, named apart so that a contract file can
+    open both. -/
+def evalIn (m : Machine) (e : Expr) : Machine := { m with ctl := .eval e, kont := [] }
 
 /-- The machine with nothing in flight: what assertions read. -/
 def idle (m : Machine) : Machine := { m with ctl := .value .nil, kont := [] }
@@ -52,7 +53,7 @@ def Finishes (m : Machine) (a : Answer) (m' : Machine) : Prop :=
 /-- **The triple.** Total correctness of `e`, under world invariant `W`. -/
 def Triple (W P : Assn) (e : Expr) (Q : Post) : Prop :=
   ∀ m, RootClean m → W (idle m) → P (idle m) →
-    ∃ v m', Finishes (resume m e) (.val v) m' ∧ RootClean m' ∧ m'.stack = m.stack ∧
+    ∃ v m', Finishes (evalIn m e) (.val v) m' ∧ RootClean m' ∧ m'.stack = m.stack ∧
       W (idle m') ∧ Q v (idle m')
 
 end Books.ProgramLogic

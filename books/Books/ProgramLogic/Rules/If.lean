@@ -21,12 +21,12 @@ theorem catchFree_ifK (t : Expr) (e : Option Expr) : CatchFree [Kont.ifK t e] :=
 
 theorem ifK_true {m : Machine} {v : Value} {t : Expr} {e : Option Expr}
     (h : v.truthy = true) :
-    Interp.stepFn (deliverA (.val v) m [.ifK t e]) = .next (resume m t) := by
-  simp [Interp.stepFn, deliverA, Answer.ctl, Interp.applyKont, h, Interp.withCtl, resume]
+    Interp.stepFn (deliverA (.val v) m [.ifK t e]) = .next (evalIn m t) := by
+  simp [Interp.stepFn, deliverA, Answer.ctl, Interp.applyKont, h, Interp.withCtl, evalIn]
 
 theorem ifK_false {m : Machine} {v : Value} {t e : Expr} (h : v.truthy = false) :
-    Interp.stepFn (deliverA (.val v) m [.ifK t (some e)]) = .next (resume m e) := by
-  simp [Interp.stepFn, deliverA, Answer.ctl, Interp.applyKont, h, Interp.withCtl, resume]
+    Interp.stepFn (deliverA (.val v) m [.ifK t (some e)]) = .next (evalIn m e) := by
+  simp [Interp.stepFn, deliverA, Answer.ctl, Interp.applyKont, h, Interp.withCtl, evalIn]
 
 theorem ifK_none {m : Machine} {v : Value} {t : Expr} (h : v.truthy = false) :
     Interp.stepFn (deliverA (.val v) m [.ifK t none]) =
@@ -41,8 +41,8 @@ def if_else : Rule where
   sem := by
     intro W P C Q c t e hc' ht he m hc hw hp
     obtain ⟨v, m₁, f₁, hc₁, hs₁, hw₁, hq₁⟩ := hc' m hc hw hp
-    have hstep : Interp.stepFn (resume m (.if' c t (some e))) =
-        .next (pushK [.ifK t (some e)] (resume m c)) := rfl
+    have hstep : Interp.stepFn (evalIn m (.if' c t (some e))) =
+        .next (pushK [.ifK t (some e)] (evalIn m c)) := rfl
     cases hv : v.truthy with
     | true =>
       obtain ⟨w, m₂, f₂, hc₂, hs₂, hw₂, hq₂⟩ := ht (idle m₁) hc₁ hw₁ ⟨v, hq₁, hv⟩
@@ -63,8 +63,8 @@ def if_then : Rule where
   sem := by
     intro W P C Q c t hc' ht hn m hc hw hp
     obtain ⟨v, m₁, f₁, hc₁, hs₁, hw₁, hq₁⟩ := hc' m hc hw hp
-    have hstep : Interp.stepFn (resume m (.if' c t none)) =
-        .next (pushK [.ifK t none] (resume m c)) := rfl
+    have hstep : Interp.stepFn (evalIn m (.if' c t none)) =
+        .next (pushK [.ifK t none] (evalIn m c)) := rfl
     cases hv : v.truthy with
     | true =>
       obtain ⟨w, m₂, f₂, hc₂, hs₂, hw₂, hq₂⟩ := ht (idle m₁) hc₁ hw₁ ⟨v, hq₁, hv⟩
