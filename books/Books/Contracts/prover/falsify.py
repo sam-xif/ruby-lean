@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import math
 import random
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
@@ -57,18 +58,26 @@ CRUBY = (
 
 def inputs(arity: int | list[str], limit: int, seed: int = 0) -> list[tuple]:
     """Small and boundary values first, then a random sample of the rest.
-    `arity` is a number of Integers or a list of leaf types."""
+    `arity` is a number of Integers or a list of leaf types. The cost follows
+    `limit`, not the number of combinations, which grows as a power of the
+    number of leaves."""
     types = ["Int"] * arity if isinstance(arity, int) else arity
     if not types:
         return [()]
     pools = [POOLS[t] for t in types]
-    every = list(itertools.product(*pools))
-    if len(every) <= limit:
-        return every
-    head = list(itertools.product(*(p[:3] for p in pools)))
-    rest = [x for x in every if x not in head]  # a list: an Array sample is not hashable
-    random.Random(seed).shuffle(rest)
-    return (head + rest)[:limit]
+    sizes = [len(p) for p in pools]
+    if math.prod(sizes) <= limit:
+        return list(itertools.product(*pools))
+    # Indices into the pools, which hash where an Array sample does not.
+    chosen = list(itertools.islice(itertools.product(*(range(min(3, n)) for n in sizes)), limit))
+    seen = set(chosen)
+    rng = random.Random(seed)
+    while len(chosen) < limit:
+        pick = tuple(rng.randrange(n) for n in sizes)
+        if pick not in seen:
+            seen.add(pick)
+            chosen.append(pick)
+    return [tuple(p[k] for p, k in zip(pools, pick, strict=True)) for pick in chosen]
 
 
 def ruby_literal(value) -> str:

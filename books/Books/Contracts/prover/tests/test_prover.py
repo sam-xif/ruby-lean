@@ -553,6 +553,14 @@ def test_inputs():
     assert falsify.instantiate(f"{S[0]} + {S[1]}", S, (4, -2)) == "4 + -2"
 
 
+def test_inputs_cost_follows_the_limit():
+    # 14 ** 8 combinations: the sample must not list them.
+    eight = falsify.inputs(8, 40)
+    assert len(eight) == len(set(eight)) == 40
+    assert eight[0] == (0,) * 8
+    assert eight == falsify.inputs(8, 40)
+
+
 def test_string_inputs():
     cases = falsify.inputs(["String", "Int"], 6)
     assert cases[0] == ("", 0)
