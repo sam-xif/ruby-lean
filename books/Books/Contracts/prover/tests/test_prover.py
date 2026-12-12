@@ -222,6 +222,62 @@ def test_integer_contracts_are_typed_when_asked():
         assert lean.header(c, S) == "typed"
 
 
+SPINE = 'Checker.Ty.ivarCons "@x" (Checker.Ty.int) (Checker.Ty.ivarCons "@y" (Checker.Ty.int) (Checker.Ty.ivar0))'
+
+
+def object_contract():
+    """`Plane.dot(p, n)`: a Point, as types.annotate leaves it, and an Integer."""
+    fields = [["@x", "Checker.Ty.int"], ["@y", "Checker.Ty.int"]]
+    typed = {
+        "required": False,
+        "arguments": [f'(.inst "Point" ({SPINE}))', ".int"],
+        "objects": [{"index": 0, "param": "p", "class": "Point", "fields": fields,
+                     "leaves": ["p_x", "p_y"]}],
+        "returns": ".int",
+        "definitions": "class Point\nend\n",
+        "pre_params": ["p", "n"],
+        "pre_program": "p = nil\nn = nil\n(true\n)\n",
+        "post_params": ["p", "n", "r"],
+        "post_program": "p = nil\nn = nil\nr = nil\n(true\n)\n",
+        "call_program": "__contract_a0 = nil\n__contract_a1 = nil\n(Plane.dot(__contract_a0, __contract_a1)\n)\n",
+    }  # fmt: skip
+    leaves = [
+        {"name": "p_x", "type": "Int", "sentinel": str(S[0])},
+        {"name": "p_y", "type": "Int", "sentinel": str(S[1])},
+        {"name": "n", "type": "Int", "sentinel": str(S[2])},
+    ]
+    return contract(
+        owner="Plane", method="dot", params=["p", "n"], types=["Point", "Integer"],
+        returns="Integer", leaves=leaves, arguments=["Point.new(p_x, p_y)", "n"], typed=typed,
+    )  # fmt: skip
+
+
+def test_typed_header_with_an_object_argument():
+    hd = header(object_contract(), "RubyCore.Expr.nil", typed=True)
+    assert hd.params == ["p_x", "p_y", "n"]
+    placed = 'instObj (classIdOf m₀ "Point") [("@y", p_y), ("@x", p_x)]'
+    assert (
+        "∀ (p_x p_y n : Value) (rest : List RubyCore.Object),\n"
+        f"    HoldsAt (world m₀ [] ([{placed}] ++ rest)) [slot m₀ 0, n] "
+        f'[(.inst "Point" ({SPINE})), .int] .int call'
+    ) in hd.text
+    # The call binds one local per parameter, not per field.
+    assert "def call : Expr := body 2 callProgram" in hd.text
+    assert (
+        "* `p`: an ordinary `Point` whose instance variables are `@x`: Integer, `@y`: Integer"
+        in hd.text
+    )
+    objs = lean.world_objects(object_contract())
+    assert objs == [lean.world.Obj(0, "Point", [("@x", "p_x"), ("@y", "p_y")])]
+
+
+def test_a_typed_statement_the_checker_could_not_give_is_declined():
+    c = object_contract()
+    c["typed"]["error"] = "the type checker does not accept the program (REJECTED)"
+    with pytest.raises(lean.ContractError, match="does not accept"):
+        header(c, "RubyCore.Expr.nil", typed=True)
+
+
 def test_typed_header_without_a_literal():
     hd = header(array_contract(), "RubyCore.Expr.nil", literal=None)
     assert "def m₀ : Machine := finished 100000 defs" in hd.text
@@ -237,7 +293,8 @@ def test_the_world_section_is_generated_from_the_programs():
         mock.patch.object(lean.world, "generate", return_value="") as gen,
     ):
         hd = lean.header(c, S)
-    contract, text, end, m0_def, defs, texts, _run = gen.call_args[0]
+    contract, text, end, m0_def, defs, texts, _run, objs = gen.call_args[0]
+    assert objs == []
     assert contract is c
     assert text == hd.text
     assert end == "end Books.Contracts.Proved.ListsAdd\n"

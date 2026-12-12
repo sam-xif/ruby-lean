@@ -75,6 +75,17 @@ def world (m₀ : Machine) (arrays : List (Array Value)) (rest : List RubyCore.O
 /-- The `i`-th array argument: the `i`-th object after `m₀`'s. -/
 def slot (m₀ : Machine) (i : Nat) : Value := .ref (m₀.heap.objs.size + i)
 
+/-- The class named `n` in `m`, as the type-soundness book resolves a class name
+(`classNamed?`); `0` if none. -/
+def classIdOf (m : Machine) (n : String) : ObjId := (classNamed? m.heap n).getD 0
+
+/-- An ordinary instance of class `k` whose instance variables are `ivars`, newest
+first, as the model's `bindIvar` adds them. An object argument is placed in the
+world this way, after the array arguments, with the fields the type checker proved
+`initialize` sets (`Books/Contracts/CheckedTypes.lean`) holding unknown values. -/
+def instObj (k : ObjId) (ivars : List (String × Value)) : RubyCore.Object :=
+  { klass := k, ivars := ivars }
+
 /-- `body`, run in machine `m` from a fresh top-level frame where `names` are bound to
 `args`. As in the type-soundness book's `applyIn`, the frame is pushed, never written
 over, so every frame a value in `m` refers to still resolves. `kont := []` makes the

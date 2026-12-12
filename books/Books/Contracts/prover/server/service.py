@@ -19,7 +19,7 @@ import time
 import uuid
 from dataclasses import dataclass, fields
 
-from .. import pipeline
+from .. import lean, pipeline, types
 from ..paths import BOOKS, CONTRACTS, EXTRACT, ROOT, RUBY
 from .store import BadRequest, Store, check_path
 
@@ -59,6 +59,9 @@ EXTRACTOR_FILES = (
     os.path.join(CONTRACTS, "extract", "sig_types.rb"),
     EXTRACT,
     os.path.join(BOOKS, "Books", "TypeSoundness", "scripts", "read_sigs.rb"),
+    os.path.join(BOOKS, "Books", "TypeSoundness", "scripts", "emit_deriv.rb"),
+    os.path.join(CONTRACTS, "prover", "types.py"),
+    os.path.join(CONTRACTS, "CheckedTypes.lean"),
 )
 
 
@@ -180,7 +183,10 @@ class Service:
                            text=True, check=False, timeout=120)  # fmt: skip
         if p.returncode != 0:
             return {"error": (p.stderr.strip() or "the extractor failed").replace(root + "/", "")}
-        return json.loads(p.stdout)
+        result = json.loads(p.stdout)
+        # Object arguments get their types from the type checker (`types.py`).
+        types.annotate(result, lambda text: lean.lean(text, timeout=300))
+        return result
 
     # ── jobs ──────────────────────────────────────────────────────────────────
 

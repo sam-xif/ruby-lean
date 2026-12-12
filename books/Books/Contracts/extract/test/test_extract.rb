@@ -390,6 +390,50 @@ class TestExtract < Minitest::Test
     end
   end
 
+  POINTS = <<~RUBY
+    class Point
+      extend T::Sig
+      sig { params(x: Integer, y: Integer).void }
+      def initialize(x, y)
+        @x = x
+        @y = y
+      end
+
+      def x = @x
+
+      def move(dx)
+        @x += dx
+        instance_variable_set(:@y, 0)
+      end
+    end
+    module Plane
+      extend T::Sig
+      extend Contracts
+      sig { params(p: Point, n: Integer).returns(Integer) }
+      post { |p, n, r| true }
+      def self.f(p, n) = n
+    end
+  RUBY
+
+  def test_object_arguments_may_be_stated_with_denm
+    r = extract("main.rb" => POINTS)
+    t = r["contracts"][0]["typed"]
+    refute t["required"]
+    # An object's type is the type checker's to give (prover/types.py).
+    assert_equal [nil, ".int"], t["arguments"]
+    assert_equal [{ "index" => 0, "param" => "p", "class" => "Point" }], t["objects"]
+  end
+
+  def test_the_definitions_with_their_sigs_and_the_fields_written_after_initialize
+    r = extract("main.rb" => POINTS)
+    assert_includes r["signed_definitions"], "sig { params(x: Integer, y: Integer).void }"
+    refute_includes r["definitions"], "sig {"
+    refute_includes r["signed_definitions"], "post {"
+    # Only the sigs differ: the same definitions, in the same order.
+    assert_equal r["definitions"].lines.length, r["signed_definitions"].lines.length
+    assert_equal [%w[move 12], %w[move 13]], r["ivar_writes"].map { |w| [w["method"], w["line"].to_s] }
+  end
+
   def test_an_array_test_runs_under_cruby
     c = extract("main.rb" => ARRAYS)["contracts"][0]
     s0, s1 = ContractExtract::SENTINELS

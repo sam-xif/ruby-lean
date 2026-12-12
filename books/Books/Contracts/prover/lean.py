@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 
 from . import world
 from .paths import BOOKS, EXPORT_JSON, RUBY, RUBY_LEAN
+from .types import IMMEDIATE
 
 STANDARD_AXIOMS = {"propext", "Classical.choice", "Quot.sound"}
 
@@ -434,19 +435,11 @@ def typed_header(contract: dict) -> Header:
     every machine of the world (the program's machine, one Array per array
     argument, then any objects) and every argument of its `sig` type, `HoldsAt`."""
     t = contract["typed"]
+    if t.get("error"):
+        raise ContractError(t["error"])
     name = contract_name(contract)
     leaves = contract["leaves"]
-    params = []
-    for leaf in leaves:
-        p = lean_ident(leaf["name"])
-        params.append(p + "_arg" if p in TYPED_RESERVED else p)
-    if len(set(params)) != len(params):
-        raise ContractError("two parameters have the same Lean name")
-    types = ["Array Value" if leaf["type"] == "IntArray" else "Value" for leaf in leaves]
-    arrays = [p for p, leaf in zip(params, leaves, strict=True) if leaf["type"] == "IntArray"]
-    args = []
-    for p, leaf in zip(params, leaves, strict=True):
-        args.append(f"slot m₀ {arrays.index(p)}" if leaf["type"] == "IntArray" else p)
+    params, types, arrays, args, placed = typed_params(contract)
 
     programs = {
         "defs": t["definitions"],
@@ -470,6 +463,8 @@ def typed_header(contract: dict) -> Header:
     )
     binder = binders([*params, "rest"], [*types, "List RubyCore.Object"])
     world = f"world m₀ [{', '.join(arrays)}] rest"
+    if placed:
+        world = f"world m₀ [{', '.join(arrays)}] ([{', '.join(placed)}] ++ rest)"
 
     def defn(key: str, doc: str) -> str:
         return f"""/-- {doc}
@@ -518,7 +513,7 @@ The statement is the type-soundness book's reading of the `sig`
 (`Books/Contracts/Denotation.lean`): for every machine of the world, the program's
 machine after its definitions, then one Array per array argument, then any objects
 (`rest`), and for all arguments of the `sig`'s types, `HoldsAt`. The program logic
-(`Books/ProgramLogic/`) is imported, to prove it with.
+(`Books/ProgramLogic/`) is imported, to prove it with.{objects_doc(contract)}
 -/
 namespace {module_name(name)}
 open RubyCore RubyCore.Interp Books Books.Contracts Books.Contracts.Denotation
@@ -548,7 +543,7 @@ def pre : Expr := body {len(t["pre_params"])} preProgram
 /-- The postcondition's body. -/
 def post : Expr := body {len(t["post_params"])} postProgram
 /-- The call. -/
-def call : Expr := body {len(leaves)} callProgram
+def call : Expr := body {len(contract["params"])} callProgram
 
 /-- **The contract.** For every array and integer argument, and any objects after them:
     if the arguments have the `sig`'s types and the precondition accepts, the call
@@ -566,13 +561,101 @@ def Statement : Prop :=
     )  # fmt: skip
 
 
+def objects_doc(contract: dict) -> str:
+    """What the statement says of its object arguments, for the header's docstring."""
+    objects = contract["typed"].get("objects") or []
+    if not objects:
+        return ""
+    lines = []
+    for o in objects:
+        fs = ", ".join(f"`{iv}`: {IMMEDIATE[ty]}" for iv, ty in o["fields"])
+        lines.append(
+            f"* `{o['param']}`: an ordinary `{o['class']}` whose instance variables are {fs}"
+        )
+    return (
+        "\n\nEach object argument is a new object placed after the arrays, of its exact class,\n"
+        "with the instance variables the type checker proved its `initialize` sets\n"
+        "(`Books/Contracts/CheckedTypes.lean`) holding values of their types:\n\n"
+        + "\n".join(lines)
+        + "\n\nTwo object arguments are two objects; the prover states a contract this way only\n"
+        "when nothing in the program writes an instance variable after `initialize`."
+    )
+
+
+def _typed_ident(name: str) -> str:
+    """A statement parameter's Lean name: renamed if the header defines it."""
+    x = lean_ident(name)
+    return x + "_arg" if x in TYPED_RESERVED else x
+
+
+def typed_params(contract: dict) -> tuple[list[str], list[str], list[str], list[str], list[str]]:
+    """A typed statement's parameters, their Lean types, the array parameters, the
+    arguments, and the objects placed after the arrays. An Integer is a value; an
+    array is placed in the world, and its argument is its `slot`; an object
+    argument is an instance of its class whose fields, the ones the type checker
+    proved its `initialize` sets (`types.py`), hold one value parameter each, and
+    is placed after the arrays."""
+    t = contract["typed"]
+    kinds = {leaf["name"]: leaf["type"] for leaf in contract["leaves"]}
+    objects = {o["index"]: o for o in t.get("objects") or []}
+    names: list[str] = []
+    for i, p in enumerate(contract["params"]):
+        names.extend(objects[i]["leaves"] if i in objects else [p])
+    idents = {n: _typed_ident(n) for n in names}
+    if len(set(idents.values())) != len(names):
+        raise ContractError("two parameters have the same Lean name")
+    params, types, arrays, args, placed = [], [], [], [], []
+    n_arrays = sum(kinds.get(p) == "IntArray" for i, p in enumerate(contract["params"])
+                   if i not in objects)  # fmt: skip
+    for i, p in enumerate(contract["params"]):
+        if i in objects:
+            o = objects[i]
+            ivars = [f'("{iv}", {idents[leaf]})'
+                     for (iv, _), leaf in zip(o["fields"], o["leaves"], strict=True)]  # fmt: skip
+            params.extend(idents[leaf] for leaf in o["leaves"])
+            types.extend("Value" for _ in o["leaves"])
+            args.append(f"slot m₀ {n_arrays + len(placed)}")
+            placed.append(f'instObj (classIdOf m₀ "{o["class"]}") [{", ".join(reversed(ivars))}]')
+        elif kinds.get(p) == "IntArray":
+            params.append(idents[p])
+            types.append("Array Value")
+            args.append(f"slot m₀ {len(arrays)}")
+            arrays.append(idents[p])
+        else:
+            params.append(idents[p])
+            types.append("Value")
+            args.append(idents[p])
+    return params, types, arrays, args, placed
+
+
+def world_objects(contract: dict) -> list[world.Obj]:
+    """A typed contract's object arguments, as the world's facts name them: each
+    one's slot, class, and fields with the statement's parameter for each."""
+    t = contract.get("typed") or {}
+    if not t.get("objects"):
+        return []
+    params, _, _, args, _ = typed_params(contract)
+    objects = {o["index"]: o for o in t["objects"]}
+    out, k = [], 0
+    for i in range(len(contract["params"])):
+        if i not in objects:
+            k += 1
+            continue
+        o = objects[i]
+        names = params[k : k + len(o["leaves"])]
+        k += len(o["leaves"])
+        fields = [(iv, n) for (iv, _), n in zip(o["fields"], names, strict=True)]
+        out.append(world.Obj(int(args[i].split()[-1]), o["class"], fields))
+    return out
+
+
 def world_section(contract: dict, text: str, end: str, terms: dict[str, str]) -> str:
     """The facts about `m₀` a proof through the program logic needs, checked by the
     kernel (`world.py`); empty if none checks."""
     m0_def = f"def m₀ : Machine := finished {DEFINITIONS_FUEL} defs"
     section = world.generate(contract, text, end, m0_def, terms["defs"],
                              [v for k, v in terms.items() if k != "defs"],
-                             lambda t: lean(t, timeout=600))  # fmt: skip
+                             lambda t: lean(t, timeout=600), world_objects(contract))  # fmt: skip
     return "\n" + section if section else ""
 
 

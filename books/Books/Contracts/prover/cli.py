@@ -32,7 +32,7 @@ import os
 import subprocess
 import sys
 
-from . import lean, pipeline
+from . import lean, pipeline, types
 from .paths import EXTRACT, PROVED, RUBY
 
 PROOF_START = lean.SEPARATOR
@@ -201,6 +201,8 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("--proof needs exactly one --method")
 
     result = extract(args.program)
+    if not args.untyped:
+        types.annotate(result, lambda text: lean.lean(text, timeout=300))
     args.sentinels = [int(s) for s in result["sentinels"]]
     report(f"read {len(result['files'])} file(s) from {rel(result['entry'])}")
     for d in result["dropped"]:

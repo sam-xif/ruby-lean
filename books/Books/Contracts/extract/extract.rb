@@ -75,11 +75,13 @@ module ContractExtract
   end
 
   # What `extract` returns.
-  Result = Struct.new(:entry, :files, :dropped, :contracts, :declined, :definitions, keyword_init: true) do
+  Result = Struct.new(:entry, :files, :dropped, :contracts, :declined, :definitions, :signed,
+                      :ivar_writes, keyword_init: true) do
     def to_h
       {
         "entry" => entry, "files" => files, "dropped" => dropped,
         "contracts" => contracts.map(&:to_h), "declined" => declined, "definitions" => definitions,
+        "signed_definitions" => signed, "ivar_writes" => ivar_writes,
         "sentinels" => SENTINELS.map(&:to_s), "string_sentinels" => STRING_SENTINELS
       }
     end
@@ -127,9 +129,11 @@ module ContractExtract
   class Stripper < Prism::Visitor
     attr_reader :edits
 
-    def initialize
+    # `keep_sigs`: leave the `sig`s, for the type checker's reading of the program.
+    def initialize(keep_sigs: false)
       @edits = []
-      super
+      @keep_sigs = keep_sigs
+      super()
     end
 
     def visit_statements_node(node)
@@ -154,8 +158,46 @@ module ContractExtract
     private
 
     def annotation?(node)
-      ContractExtract.sig_call?(node) || ContractExtract.annotation_mixin?(node) ||
+      (!@keep_sigs && ContractExtract.sig_call?(node)) || ContractExtract.annotation_mixin?(node) ||
         ContractExtract.block_call?(node, :pre, :post, :modifies, :invariant)
+    end
+  end
+
+  # The instance variables written outside an `initialize`, and the calls that can
+  # write one by name: a typed statement about objects assumes that two arguments
+  # of the same class are two objects, which is safe only when nothing after
+  # `initialize` writes a field.
+  class IvarWrites < Prism::Visitor
+    WRITES = [Prism::InstanceVariableWriteNode, Prism::InstanceVariableOperatorWriteNode,
+              Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode,
+              Prism::InstanceVariableTargetNode].freeze
+
+    attr_reader :found
+
+    def initialize
+      @found = []
+      @method = nil
+      super
+    end
+
+    def visit_def_node(node)
+      outer = @method
+      @method = node.name.to_s
+      super
+    ensure
+      @method = outer
+    end
+
+    def visit_call_node(node)
+      @found << [@method || "(class body)", node.location.start_line] if node.name == :instance_variable_set
+      super
+    end
+
+    WRITES.each do |klass|
+      define_method(:"visit_#{klass.name.split("::").last.gsub(/(?<!^)([A-Z])/, '_\\1').downcase}") do |node|
+        @found << [@method || "(class body)", node.location.start_line] unless @method == "initialize"
+        super(node)
+      end
     end
   end
 
@@ -230,6 +272,8 @@ module ContractExtract
       @toplevel = []
       @classes = []
       @constructors = {}
+      @signed = []
+      @ivar_writes = []
     end
 
     def run(entry)
@@ -246,7 +290,8 @@ module ContractExtract
       end
       Result.new(
         entry: path, files: @files, dropped: @dropped, contracts: contracts,
-        declined: @declined, definitions: definitions
+        declined: @declined, definitions: definitions, signed: @signed.reject(&:empty?).join("\n"),
+        ivar_writes: @ivar_writes
       )
     end
 
@@ -334,6 +379,14 @@ module ContractExtract
       when Prism::ConstantWriteNode then @toplevel << stmt.name.to_s
       end
       collect_contracts(stmt, path, [])
+      writes = IvarWrites.new
+      stmt.accept(writes)
+      @ivar_writes.concat(writes.found.map { |m, line| { "method" => m, "file" => path, "line" => line } })
+      # The same definitions with their `sig`s, in the same order: `link` inlines a
+      # loaded file where it is loaded, which is the order these calls come in.
+      signed = Stripper.new(keep_sigs: true)
+      stmt.accept(signed)
+      @signed << apply(source, stmt.location.start_offset, stmt.location.end_offset, signed.edits)
       stripper = Stripper.new
       stmt.accept(stripper)
       apply(source, stmt.location.start_offset, stmt.location.end_offset, stripper.edits)
@@ -460,18 +513,22 @@ module ContractExtract
         return nil unless optionally_typed?(c, tys)
       end
 
-      bad = types.zip(tys).find { |_, t| ![{ "tag" => "int" }, INT_ARRAY].include?(t) }
+      bad = types.zip(tys).find { |_, t| ![{ "tag" => "int" }, INT_ARRAY].include?(t) && !object_type?(t) }
       if bad
         raise Unsupported, "#{where}: with an Array argument or result, every argument must be an " \
-                           "Integer or a T::Array[Integer], not #{bad[0]}"
+                           "Integer, a T::Array[Integer] or an instance of the program's classes, not #{bad[0]}"
       end
       raise Unsupported, "#{where}: an Array argument needs a `def self.` method" unless c[:def].receiver
       raise Unsupported, "#{where}: `modifies` with an Array argument is not supported yet" if c[:modifies]
 
       call_args = params.each_index.map { |i| "__contract_a#{i}" }
+      objects = params.each_index.filter_map do |i|
+        { "index" => i, "param" => params[i], "class" => tys[i]["name"] } if object_type?(tys[i])
+      end
       {
         "required" => required,
-        "arguments" => tys.map { |t| SigTypes.lean(t) },
+        "arguments" => tys.map { |t| object_type?(t) ? nil : SigTypes.lean(t) },
+        "objects" => objects,
         "returns" => lean_type(ret, returns, where),
         "definitions" => "#{definitions}\n",
         "pre_params" => pre[0],
@@ -483,9 +540,17 @@ module ContractExtract
     end
 
     # Whether a contract without an Array can be stated the typed way as well:
-    # Integer arguments, a `def self.` method, and no `modifies`.
+    # each argument an Integer or an instance of one of the program's classes, a
+    # `def self.` method, and no `modifies`. An object argument's type needs the
+    # fields the type checker proves its `initialize` sets; the prover asks the
+    # checker (`prover/types.py`), and states the contract the older way if it
+    # cannot.
     def optionally_typed?(c, tys)
-      tys.all?({ "tag" => "int" }) && c[:def].receiver && !c[:modifies]
+      tys.all? { |t| t == { "tag" => "int" } || object_type?(t) } && c[:def].receiver && !c[:modifies]
+    end
+
+    def object_type?(ty)
+      ty["tag"] == "cls" && @constructors.key?(ty["name"])
     end
 
     # A sig type, read by the type-soundness book's reader (sig_types.rb), with
