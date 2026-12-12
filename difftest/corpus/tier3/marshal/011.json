@@ -1,0 +1,6 @@
+{
+  "tier": 3,
+  "category": "marshal",
+  "description": "Pseudo-random values dumped, loaded, compared with the original and dumped again.",
+  "author": "hand-written"
+}
