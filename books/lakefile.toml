@@ -1,6 +1,6 @@
 name = "books"
 version = "0.1.0"
-defaultTargets = ["Contracts", "LoopSum", "FastPower", "Metatheory", "TypeSoundness", "corpus-report", "validate-one"]
+defaultTargets = ["Contracts", "ProgramLogic", "LoopSum", "FastPower", "Metatheory", "TypeSoundness", "corpus-report", "validate-one"]
 
 # Every proof in this repository. `../ruby-lean` holds the executable model
 # (`RubyCore/`) and is used here as a library. A path dependency builds in `../ruby-lean/.lake`,
@@ -9,6 +9,7 @@ defaultTargets = ["Contracts", "LoopSum", "FastPower", "Metatheory", "TypeSoundn
 #   Books/Lib/            machinery for proving things about one Ruby program
 #   Books/FastPower/      two Ruby programs proved to meet one specification, and compared
 #   Books/Contracts/      pre- and postconditions on Ruby methods, and the prover for them
+#   Books/ProgramLogic/   Hoare triples over the model, with rules proved sound once
 #   Books/Metatheory/     facts about the model itself
 #   Books/TypeSoundness/  the type checker (Checker/) and its soundness theorem
 #
@@ -36,6 +37,14 @@ name = "Contracts"
 srcDir = "."
 roots = ["Books"]
 globs = ["Books.Lib.+", "Books.Contracts.+"]
+
+# A program logic over the model's `Expr`: Hoare triples, and a registry of rules
+# each proved sound against `stepFn` once.
+[[lean_lib]]
+name = "ProgramLogic"
+srcDir = "."
+roots = ["Books"]
+globs = ["Books.ProgramLogic.+"]
 
 # Facts about the model. `scripts/check-metatheory.sh` adds the axiom audit.
 [[lean_lib]]

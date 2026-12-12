@@ -84,7 +84,7 @@ reading in place of `SemSafeA`.
 Start from this and change it if the soundness proofs push back:
 
 ```lean
-namespace Books.Contracts.Logic
+namespace Books.ProgramLogic
 
 abbrev Assn := Machine → Prop
 abbrev Post := Value → Machine → Prop
@@ -258,7 +258,7 @@ How agents contribute:
    existing `search` tool over the rules directory may be enough at first.
 2. When no rule fits, the agent writes a new rule with its `sem` proof and checks
    it with `run_lean`, like any other proof.
-3. A contributed rule goes in a separate directory (`Logic/Rules/Proposed/`), and a
+3. A contributed rule goes in a separate directory (`ProgramLogic/Rules/Proposed/`), and a
    contract proof that uses it is accepted, since its `sem` makes it sound either
    way. It joins the registry only through a reviewed PR. The server records
    which rules accepted proofs actually use, so it's clear which proposals are
@@ -271,7 +271,7 @@ Do them in order, and commit each step as it lands.
 | # | Work | Done when |
 |---|---|---|
 | 0 | Spike. Settle §1's open points by reading `done_inv` and `run_pushK`, then prove the soundness of `seq2` alone, with `W := RootClean` | `seq2.sem` builds. If it can't be proved, stop and report which definition of `Triple` the proof needed |
-| 1 | `Triple`, `W`, `Rule`, `Derivable` (or not; see §4), the structural rules, literals, locals, `seq`, `if'` | A worked example in `Logic/Examples/` proves a triple for a straight-line body with an `if` over integer locals, using only registered rules |
+| 1 | `Triple`, `W`, `Rule`, `Derivable` (or not; see §4), the structural rules, literals, locals, `seq`, `if'` | A worked example in `ProgramLogic/Examples/` proves a triple for a straight-line body with an `if` over integer locals, using only registered rules |
 | 2 | Integer builtin rules, and `W` proved for one real world | Re-prove `Arith.clamp`'s body (`examples/arith`) with the logic |
 | 3 | `Spec`, `call`, `spec_of_body`, and the bridge to the contract statement | One existing contract from `Proved/` (`DistanceBetween` or `ListsAdd`) proved through the logic. Measure its check time against the existing proof and report both |
 | 4 | `while'` with invariant and measure | `Arith.sum_to` from `examples/arith`, which has no proof today, proved. Its loop body calls `invariant { … }` (from `runtime/contracts`), so the rule must step over that call, and could take the loop invariant from it |
@@ -284,15 +284,18 @@ holds or needs to change.
 
 ## Where things go
 
-- New Lean files go under `books/Books/Contracts/Logic/`: `Triple.lean`,
-  `Rule.lean`, `Rules/<Area>.lean`, `Registry.lean`, `Bridge.lean`, `Examples/`.
-  The `Contracts` library's glob (`Books.Contracts.+`) already builds them, so
-  **no change to `books/lakefile.toml` is needed**. It is codeowned and would need
-  a separate PR.
-- Write a `Logic/README.md` that describes what exists, in the style of
+- The logic is its own book, `books/Books/ProgramLogic/`, built by the
+  `ProgramLogic` library in `books/lakefile.toml` (glob `Books.ProgramLogic.+`).
+  It imports the model, `Books/Lib/` and the lemmas it needs from
+  `Books/Metatheory/` and `Books/TypeSoundness/Conformance/Core/`, and nothing from
+  `Books/Contracts/` except in `Bridge.lean`, which states the contract the logic
+  concludes. Files: `Triple.lean`, `Rule.lean`, `Rules/<Area>.lean`,
+  `Registry.lean`, `Bridge.lean`, `Examples/`. The lakefile entry is codeowned, so
+  it goes to the owner in a pull request of its own.
+- Write a `ProgramLogic/README.md` that describes what exists, in the style of
   `TypeSoundness/README.md`. Remove this plan, or reduce it to what is still
   ahead, once the work it describes is done.
-- Build with `cd books && lake build Books.Contracts.Logic.<File>`. Don't run the
+- Build with `cd books && lake build Books.ProgramLogic.<File>`. Don't run the
   full `make check` locally for PR work: CI runs it.
 
 ## Rules of this repository that apply
