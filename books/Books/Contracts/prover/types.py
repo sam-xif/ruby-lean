@@ -154,7 +154,7 @@ def annotate(extraction: dict, lean: Callable[[str], tuple[int, str]],
     writes = extraction.get("ivar_writes", [])
     for c in wanted:
         t = c["typed"]
-        reason = checked.reason or _object_problem(t["objects"], checked, writes)
+        reason = _mixed(t) or checked.reason or _object_problem(t["objects"], checked, writes)
         if reason:
             if t.get("required", True):
                 t["error"] = reason
@@ -171,6 +171,16 @@ def annotate(extraction: dict, lean: Callable[[str], tuple[int, str]],
             objects.append({**o, "fields": [list(f) for f in fs], "leaves": leaves})
         t["arguments"] = args
         t["objects"] = objects
+
+
+def _mixed(typed: dict) -> str | None:
+    """Arrays and objects in one statement: the program logic's world for object
+    arguments (`HeapWorld.objects`) has no arrays yet."""
+    if any(isinstance(a, str) and a.startswith("(.arrayOf") for a in typed["arguments"]):
+        return (
+            "it has both Array and object arguments, which the typed statement does not combine yet"
+        )
+    return None
 
 
 def _object_problem(objects: list[dict], checked: Checked, writes: list[dict]) -> str | None:

@@ -112,3 +112,11 @@ def test_a_contract_only_the_typed_way_can_state_carries_the_reason():
     pipe = Pipeline(report="REJECTED")
     types.annotate(e, pipe.lean, pipe.run)
     assert "does not accept" in e["contracts"][0]["typed"]["error"]
+
+
+def test_arrays_and_objects_together_are_not_combined_yet():
+    e = extraction(required=True)
+    e["contracts"][0]["typed"]["arguments"] = [None, "(.arrayOf .int)"]
+    pipe = Pipeline()
+    types.annotate(e, pipe.lean, pipe.run)
+    assert "both Array and object arguments" in e["contracts"][0]["typed"]["error"]

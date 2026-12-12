@@ -120,3 +120,61 @@ def test_without_a_body_or_any_fact():
     calls = iter([(0, PROBE_OUT), (1, "x:1:1: error: a"), (0, ""), (1, "x:1:1: error: b")])
     assert world.generate(contract(), "H\n", "end\n", "M", "D", [], lambda t: next(calls)) == ""
     assert fake.files == []
+
+
+# ── object arguments ─────────────────────────────────────────────────────────
+
+OBJS = [world.Obj(0, "Point", [("@x", "p_x"), ("@y", "p_y")]),
+        world.Obj(1, "Point", [("@x", "q_x"), ("@y", "q_y")])]  # fmt: skip
+READERS_FOUND = {("Point", "x"): "@x", ("Point", "y"): "@y"}
+DOT_BODY = (
+    'RubyCore.Expr.send\n  (some (RubyCore.Expr.send (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "p")) "x" [] none))\n'
+    '  "*"\n  [RubyCore.Expr.send (some (RubyCore.Expr.var (RubyCore.VarKind.lvar) "q")) "x" [] none]\n  none'
+)
+
+
+def dot_contract():
+    return {"owner": "Plane", "method": "dot", "params": ["p", "q"], "leaves": []}
+
+
+def test_the_methods_a_program_sends():
+    assert world.method_names([DOT_BODY]) == ["*", "x"]
+
+
+def test_the_probe_asks_about_the_objects_methods():
+    probe = world.body_probe(dot_contract(), "def m₀ : Machine := M", "D", [("Point", "x")])
+    assert 'classNamed? m₀.heap "Point"' in probe
+    assert '"METHOD Point x "' in probe
+    out = (f"BODY\n{DOT_BODY}\nPARAMS [RubyCore.Param.req \"p\", RubyCore.Param.req \"q\"]\n"
+           'METHOD Point x RubyCore.Expr.var (RubyCore.VarKind.ivar) "@x"\n'
+           "METHOD Point move RubyCore.Expr.nil\nNOPE\n")  # fmt: skip
+    assert world.parse_body(out, ["p", "q"]) == DOT_BODY
+    assert world.parse_readers(out) == {("Point", "x"): "@x"}
+
+
+def test_object_facts():
+    facts = world.candidates(dot_contract(), [DOT_BODY], DOT_BODY, READERS_FOUND, OBJS)
+    entries = [f for f in facts if getattr(f, "reader", None)]
+    # `x` is called, on each Point; `y` is not.
+    assert [(f.reader[0], f.reader[1].slot) for f in entries] == [("x", 0), ("x", 1)]
+    assert "(p_x p_y q_x q_y : Value)" in entries[0].statement
+    assert '(slot m₀ 1) site "x" []' in entries[1].statement
+    text = world.block(dot_contract(), DOT_BODY, facts, OBJS)
+    assert "abbrev argObjects (p_x p_y q_x q_y : Value) : List RubyCore.Object :=" in text
+    assert '[instObj (classIdOf m₀ "Point") [("@y", p_y), ("@x", p_x)],' in text
+    assert "abbrev ObjWorld (p_x p_y q_x q_y : Value) : Assn" in text
+    assert "theorem reader_x (p_x p_y q_x q_y : Value) :" in text
+    assert "w = [p_x, q_x].getD g.1 .nil" in text
+    assert "r = slot m₀ ([0, 1].getD g.1 0)" in text
+    assert "  | _ + 2 => intro" in text
+    assert "reader_y" not in text
+
+
+def test_objects_reach_the_facts_through_generate():
+    out = (f"BODY\n{DOT_BODY}\nPARAMS [RubyCore.Param.req \"p\", RubyCore.Param.req \"q\"]\n"
+           'METHOD Point x RubyCore.Expr.var (RubyCore.VarKind.ivar) "@x"\n')  # fmt: skip
+    fake = FakeLean(probe=out)
+    text = world.generate(dot_contract(), "HEADER\n", "end X\n", "def m₀ : Machine := M", DOT_BODY,
+                          [], fake, OBJS)  # fmt: skip
+    assert "theorem reader_x" in text
+    assert "#eval IO.println (match lookupInChain" in fake.files[0]
