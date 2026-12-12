@@ -76,6 +76,7 @@ soundness uses an axiom beyond Lean's three, or if two rules share a name.
 | [`Worlds/Booted.lean`](Worlds/Booted.lean) | The booted core library's world, and its `IntBinop` facts for `+ - * < <= > >= ==`, each checked by one kernel evaluation of `invoke` (about four seconds for the eight) |
 | [`IntOps.lean`](IntOps.lean) | The comparison builtins' results, restated with `decide` |
 | [`Examples/IfLocals.lean`](Examples/IfLocals.lean) | A body with an `if` over locals, derived from the registry alone |
+| [`Examples/Distance.lean`](Examples/Distance.lean) | `Arith.distance`: an assignment, an `if` without `else` and two operators, derived from the registry, and its result in the booted world |
 | [`Examples/Clamp.lean`](Examples/Clamp.lean) | `Arith.clamp`'s body, derived from the registry in any world with `Integer#<` and `Integer#>`, and its postcondition in the booted world |
 
 ## Build
