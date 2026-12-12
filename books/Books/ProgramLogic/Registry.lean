@@ -1,6 +1,7 @@
 import Books.ProgramLogic.Rules.Structural
 import Books.ProgramLogic.Rules.Literal
 import Books.ProgramLogic.Rules.Local
+import Books.ProgramLogic.Rules.Ivar
 import Books.ProgramLogic.Rules.Seq
 import Books.ProgramLogic.Rules.If
 import Books.ProgramLogic.Rules.IntOp
@@ -23,7 +24,7 @@ namespace Books.ProgramLogic
 def registry : List Rule :=
   [ conseq, exists_pre, pure_pre,
     int_lit, true_lit, false_lit, nil_lit, str_lit,
-    local_read, local_write,
+    local_read, local_write, ivar_read,
     seq_nil, seq_one, seq_cons,
     if_else, if_then,
     int_binop, const_top, method_call ]

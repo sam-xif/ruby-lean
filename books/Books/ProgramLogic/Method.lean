@@ -35,7 +35,7 @@ def MethodEntry (W : Assn) (recv : Value) (meth : String) (ps : List String) (bo
     Prop :=
   ∀ (m : Machine) (site : SendSite) (args : List Value), W (idle m) →
     args.length = ps.length →
-    ∃ (fr : Frame) (rest : List (String × Value)), fr.localAlias = none ∧
+    ∃ (fr : Frame) (rest : List (String × Value)), fr.self = recv ∧ fr.localAlias = none ∧
       fr.locals = ps.zip args ++ rest ∧
       Interp.invoke m recv site meth args none [] = .next (enter m fr body)
 
@@ -58,7 +58,7 @@ theorem MethodEntry.of_frame {W : Assn} {r : Value} {meth : String} {ps : List S
       args.length = ps.length →
       Interp.invoke m r site meth args none [] = .next (enter m (methodFrame r meth md ps args) body)) :
     MethodEntry W r meth ps body :=
-  fun m site args hw hlen => ⟨_, _, rfl, rfl, h m site args hw hlen⟩
+  fun m site args hw hlen => ⟨_, _, rfl, rfl, rfl, h m site args hw hlen⟩
 
 /-- Each name of `ps` is bound to the value at its place in `args`. -/
 def Binds : List String → List Value → Assn
@@ -111,21 +111,22 @@ theorem entered_of_frame {m : Machine} {ps : List String} {args : List Value}
   ⟨hr, binds_of_locals hr ps args [] rest hps (by simp) (by simpa using hl)⟩
 
 /-- **A method's specification, from its body.** If calling the method on `r` enters
-    its body with the parameters bound, and for every ghost the body returns from
+    its body with the parameters bound and `self` the receiver, and for every ghost the body returns from
     `pre` to `post`, then the method meets the specification `pre`, `post` on `r`.
     `pre` and `post` must not depend on the frames (`FrameFree`), since the body
     runs in a frame of its own: they are about the arguments, the result and the
     heap. -/
-theorem spec_of_body {W : Assn} {r : Value} {meth : String} {ps : List String}
+theorem spec_of_body_self {W : Assn} {r : Value} {meth : String} {ps : List String}
     {body : Expr} {G : Type} {pre : G → List Value → Assn} {post : G → List Value → Post}
     (hW : FrameFree W) (hpreF : ∀ g args, FrameFree (pre g args))
     (hpostF : ∀ g args v, FrameFree (post g args v)) (hps : ps.Nodup)
     (hent : MethodEntry W r meth ps body)
     (hlen : ∀ g args m, pre g args m → args.length = ps.length)
-    (hbody : ∀ g args, Triple W (fun m => Entered ps args m ∧ pre g args m) body (post g args)) :
+    (hbody : ∀ g args, Triple W (fun m => Entered ps args m ∧ m.currentFrame.self = r ∧ pre g args m)
+      body (post g args)) :
     Spec W meth G (fun g v args m => v = r ∧ pre g args m) (fun g _ args => post g args) := by
   rintro g m site _ args hk hc hw ⟨rfl, hpre⟩
-  obtain ⟨fr, rest, hal, hloc, hinv⟩ := hent m site args hw (hlen _ _ _ hpre)
+  obtain ⟨fr, rest, hself, hal, hloc, hinv⟩ := hent m site args hw (hlen _ _ _ hpre)
   let m₁ : Machine := { m with frames := m.frames.push fr, stack := m.frames.size :: m.stack }
   have hw₁ : W (idle m₁) := hW _ _ _ hw
   have hfr : frameOf (idle m₁) = fr := by simp [m₁, idle, frameOf]
@@ -133,7 +134,8 @@ theorem spec_of_body {W : Assn} {r : Value} {meth : String} {ps : List String}
     show (frameOf (idle m₁)).localAlias = none; rw [hfr]; exact hal⟩
   obtain ⟨v, m₂, f₂, hc₂, hs₂, hw₂, hq₂⟩ :=
     hbody g args m₁ hc hw₁
-      ⟨entered_of_frame hready hps (by rw [hfr]; exact hloc), hpreF _ _ _ _ _ hpre⟩
+      ⟨entered_of_frame hready hps (by rw [hfr]; exact hloc),
+        by simpa [m₁, idle, Machine.currentFrame] using hself, hpreF _ _ _ _ _ hpre⟩
   have henter : enter m fr body = pushK [.frameK m.frames.size] (evalIn m₁ body) := by
     simp [enter, pushK, evalIn, m₁, hk]
   refine ⟨v, { m₂ with ctl := .value v, kont := [], stack := m.stack }, ⟨_, hinv, ?_⟩, hc₂, rfl,
@@ -142,5 +144,17 @@ theorem spec_of_body {W : Assn} {r : Value} {meth : String} {ps : List String}
   refine Finishes.pushK _ (by intro k hk; simp only [List.mem_singleton] at hk; subst hk; rfl)
     hc f₂ hc₂ (Finishes.step rfl ?_ (Finishes.here rfl))
   simp [deliverA, Answer.ctl, Interp.stepFn, Interp.applyKont, hs₂, m₁, Interp.withCtl]
+
+/-- The same, for a body that does not read `self`. -/
+theorem spec_of_body {W : Assn} {r : Value} {meth : String} {ps : List String}
+    {body : Expr} {G : Type} {pre : G → List Value → Assn} {post : G → List Value → Post}
+    (hW : FrameFree W) (hpreF : ∀ g args, FrameFree (pre g args))
+    (hpostF : ∀ g args v, FrameFree (post g args v)) (hps : ps.Nodup)
+    (hent : MethodEntry W r meth ps body)
+    (hlen : ∀ g args m, pre g args m → args.length = ps.length)
+    (hbody : ∀ g args, Triple W (fun m => Entered ps args m ∧ pre g args m) body (post g args)) :
+    Spec W meth G (fun g v args m => v = r ∧ pre g args m) (fun g _ args => post g args) :=
+  spec_of_body_self hW hpreF hpostF hps hent hlen fun g args m hc hw hp =>
+    hbody g args m hc hw ⟨hp.1, hp.2.2⟩
 
 end Books.ProgramLogic

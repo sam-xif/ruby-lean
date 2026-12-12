@@ -89,6 +89,10 @@ include hJ
 @[triple_rule] theorem back_local_read {P : Assn} {Q : Post} {x : String}
     (h : ∀ m, P m → Q (m.getLocal x) m) : J W P (.var .lvar x) Q :=
   (hJ.rule local_read) W P Q x h
+@[triple_rule] theorem back_ivar_read {P : Assn} {Q : Post} {x : String}
+    (h : ∀ m, P m → Q (Checker.Soundness.ivarOf m.heap m.currentFrame.self x) m) :
+    J W P (.var .ivar x) Q :=
+  (hJ.rule ivar_read) W P Q x h
 @[triple_rule] theorem back_local_write {P : Assn} {Q : Post} {x : String} {e : Expr}
     (hw : ∀ m v, W m → W (m.setLocal x v))
     (h : J W P e (fun v m => Q v (m.setLocal x v))) : J W P (.vasgn .lvar x e) Q :=
