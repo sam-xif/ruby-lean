@@ -51,6 +51,9 @@ class Options:
     model: str = "claude-opus-5-5"
     effort: str = "high"
     max_turns: int = 60
+    # State a contract with only Integer arguments the typed way too (`HoldsAt`),
+    # which the program logic can prove; one with an Array is always stated so.
+    typed: bool = False
 
 
 @dataclass
@@ -62,6 +65,8 @@ class Result:
     lean_file: str | None = None
     proof: str | None = None
     audit: str | None = None
+    # The program logic's theorems the proof used (`lean.Outcome.uses`).
+    uses: list[str] | None = None
     tests: dict | None = None
     turns: int = 0
     transcript: str | None = field(default=None, repr=False)
@@ -170,7 +175,7 @@ def prove_contract(
 def _prove(contract, sentinels, sources, options, proofs, emit, cancel, client, known) -> Result:
     emit("phase", {"phase": "stating"})
     try:
-        h = lean.header(contract, sentinels)
+        h = lean.header(contract, sentinels, options.typed)
     except lean.ContractError as e:
         return Result(UNSTATABLE, f"cannot state it in Lean: {e}")
     base = {"name": h.name, "statement_hash": statement_hash(h)}
@@ -210,7 +215,7 @@ def _prove(contract, sentinels, sources, options, proofs, emit, cancel, client, 
         outcome = lean.check(h, text)
         emit("check", {"what": what, "ok": outcome.ok, "messages": outcome.messages[-3000:]})
         if outcome.ok:
-            return _proved(h, text, outcome.audit, tests, base, f"{what} checks")
+            return _proved(h, text, outcome, tests, base, f"{what} checks")
         failed = (what, outcome.messages)
 
     if not options.agent:
@@ -230,16 +235,18 @@ def _prove(contract, sentinels, sources, options, proofs, emit, cancel, client, 
     run = prover.run(agent.first_message(h, sources, summary, first_look(h)))
     transcript = agent.transcript_json(run.transcript)
     if run.proved:
-        r = _proved(h, run.proof, run.audit, tests, base, f"proved in {run.turns} turns")
+        r = _proved(h, run.proof, run, tests, base, f"proved in {run.turns} turns")
         r.turns, r.transcript = run.turns, transcript
         return r
     return Result(UNPROVED, f"not proved after {run.turns} turns: {run.reason[:1500]}",
                   tests=tests, turns=run.turns, transcript=transcript, **base)  # fmt: skip
 
 
-def _proved(h, proof, audit, tests, base, detail) -> Result:
-    return Result(PROVED, detail, lean_file=lean.final_file(h, proof, audit), proof=proof,
-                  audit=audit, tests=tests, **base)  # fmt: skip
+def _proved(h, proof, checked, tests, base, detail) -> Result:
+    """`checked` is what accepted the proof: its audit and what it used of the logic."""
+    return Result(PROVED, detail, lean_file=lean.final_file(h, proof, checked.audit),
+                  proof=proof, audit=checked.audit, uses=checked.uses, tests=tests,
+                  **base)  # fmt: skip
 
 
 def falsify_summary(tests: dict | None) -> str:

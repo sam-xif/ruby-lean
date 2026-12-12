@@ -125,9 +125,10 @@ def prove_one(c: dict, args, srcs: dict[str, str]) -> str:
         model=args.model,
         effort=args.effort,
         max_turns=args.max_turns,
+        typed=args.typed,
     )
     try:
-        name = lean.header(c, args.sentinels).name
+        name = lean.header(c, args.sentinels, args.typed).name
     except lean.ContractError:
         name = None
     target = os.path.join(args.out, f"{name}.lean") if name else None
@@ -186,6 +187,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-turns", type=int, default=60)
     ap.add_argument(
         "--transcripts", action="store_true", help="save each agent conversation beside its proof"
+    )
+    ap.add_argument(
+        "--typed",
+        action="store_true",
+        help="state contracts with Integer arguments the typed way too, which the program "
+        "logic can prove (contracts with an Array always are)",
     )
     ap.add_argument("--list", action="store_true", help="list the contracts and stop")
     args = ap.parse_args(argv)

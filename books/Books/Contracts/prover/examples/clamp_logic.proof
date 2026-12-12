@@ -1,0 +1,148 @@
+open Checker.Soundness (isIntV)
+
+/-! ## The world: the facts the proof takes from `m₀` -/
+
+/-- The world: `m₀`'s objects, then any. -/
+abbrev W : Assn := HeapWorld m₀.heap
+
+/-- The module `Arith`. -/
+def arithV : Value := (constOwn m₀.heap Boot.objectId "Arith").getD .nil
+
+/-- `Arith.clamp`'s body, as the desugarer gives it. -/
+def clampBody : Expr :=
+  .if' (.send (some (.var .lvar "x")) "<" [.var .lvar "lo"] none)
+    (.var .lvar "lo")
+    (some (.if' (.send (some (.var .lvar "x")) ">" [.var .lvar "hi"] none)
+      (.var .lvar "hi")
+      (some (.var .lvar "x"))))
+
+/-- `Arith.clamp`, as the definitions left it. -/
+def clampDef : MethodDef := ((lookup m₀.heap arithV "clamp").map (·.2)).getD default
+
+/-- Every fact taken from `m₀`, in one declaration, so the kernel builds `m₀` once. -/
+theorem world_dispatch :
+    Checker.Soundness.rootCleanB m₀ = true ∧
+    (∀ extra : List RubyCore.Object,
+      constOwn (grownHeap m₀.heap extra) Boot.objectId "Arith" = some arithV) ∧
+    (∀ (m : Machine) (site : SendSite) (a b c : Value) (extra : List RubyCore.Object),
+      Interp.invoke { m with heap := grownHeap m₀.heap extra } arithV site "clamp" [a, b, c]
+          none [] =
+        .next (enter { m with heap := grownHeap m₀.heap extra }
+          (methodFrame arithV "clamp" clampDef ["x", "lo", "hi"] [a, b, c]) clampBody)) ∧
+    (∀ (m : Machine) (site : SendSite) (x y : Int) (extra : List RubyCore.Object),
+      Interp.invoke { m with heap := grownHeap m₀.heap extra } (.int x) site "<" [.int y] none [] =
+        .next { m with heap := grownHeap m₀.heap extra,
+                       ctl := .value (.bool (compare x y == .lt)) }) ∧
+    (∀ (m : Machine) (site : SendSite) (x y : Int) (extra : List RubyCore.Object),
+      Interp.invoke { m with heap := grownHeap m₀.heap extra } (.int x) site ">" [.int y] none [] =
+        .next { m with heap := grownHeap m₀.heap extra,
+                       ctl := .value (.bool (compare x y == .gt)) }) ∧
+    (∀ (m : Machine) (site : SendSite) (x y : Int) (extra : List RubyCore.Object),
+      Interp.invoke { m with heap := grownHeap m₀.heap extra } (.int x) site "<=" [.int y] none [] =
+        .next { m with heap := grownHeap m₀.heap extra,
+                       ctl := .value (.bool (compare x y != .gt)) }) ∧
+    (∀ (m : Machine) (site : SendSite) (x y : Int) (extra : List RubyCore.Object),
+      Interp.invoke { m with heap := grownHeap m₀.heap extra } (.int x) site "==" [.int y] none [] =
+        .next { m with heap := grownHeap m₀.heap extra, ctl := .value (.bool (x == y)) }) := by
+  refine ⟨?_, fun _ => ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · kernel_rfl
+  · kernel_rfl
+  all_goals intro m site; cases site <;> intros <;> kernel_rfl
+
+theorem arith_const : TopConst W "Arith" arithV := TopConst.of_grownHeap world_dispatch.2.1
+
+theorem clamp_entry : MethodEntry W arithV "clamp" ["x", "lo", "hi"] clampBody := by
+  refine MethodEntry.of_frame clampDef fun m site args ⟨extra, he⟩ hlen => ?_
+  match args, hlen with
+  | [a, b, c], _ =>
+    rw [eq_withHeap (m := m) he]
+    exact world_dispatch.2.2.1 m site a b c extra
+
+theorem int_lt : IntBinop W "<" ltV :=
+  (IntBinop.of_grownHeap world_dispatch.2.2.2.1).congr fun x y => by rw [ltV, compare_lt]
+theorem int_gt : IntBinop W ">" gtV :=
+  (IntBinop.of_grownHeap world_dispatch.2.2.2.2.1).congr fun x y => by rw [gtV, compare_gt]
+theorem int_le : IntBinop W "<=" leV :=
+  (IntBinop.of_grownHeap world_dispatch.2.2.2.2.2.1).congr fun x y => by rw [leV, compare_ne_gt]
+theorem int_eq : IntBinop W "==" eqV :=
+  (IntBinop.of_grownHeap world_dispatch.2.2.2.2.2.2).congr fun x y => by rw [eqV, int_beq]
+
+/-! ## `Arith.clamp` -/
+
+/-- What `clamp` needs: its arguments are the integers `g`, and `lo ≤ hi`. -/
+def ClampPre (g : Int × Int × Int) (args : List Value) : Assn := fun _ =>
+  args = [.int g.1, .int g.2.1, .int g.2.2] ∧ g.2.1 ≤ g.2.2
+
+/-- What it gives: an integer between `lo` and `hi`, which is `x` if `x` is. -/
+def ClampPost (g : Int × Int × Int) (_ : List Value) : Post := fun v _ =>
+  ∃ r, v = .int r ∧ g.2.1 ≤ r ∧ r ≤ g.2.2 ∧ (r = g.1 ∨ g.1 < g.2.1 ∨ g.1 > g.2.2)
+
+theorem clamp_body (g : Int × Int × Int) (args : List Value) :
+    Derivable registry W (fun m => Entered ["x", "lo", "hi"] args m ∧ ClampPre g args m)
+      clampBody (ClampPost g args) := by
+  have := int_lt
+  have := int_gt
+  derive_triple
+  rintro m ⟨⟨-, hb⟩, rfl, hle⟩
+  obtain ⟨hx, hlo, hhi, -⟩ := hb
+  simp [triple_simp, ClampPost, hx, hlo, hhi]
+  omega
+
+theorem clamp_spec : Spec W "clamp" (Int × Int × Int)
+    (fun g v args m => v = arithV ∧ ClampPre g args m) (fun g _ args => ClampPost g args) :=
+  spec_of_body (HeapWorld.frameFree _) (fun _ _ _ _ _ h => h) (fun _ _ _ _ _ _ h => h)
+    (by decide) clamp_entry (fun _ _ _ h => by rw [h.1]; rfl)
+    (fun g args => (clamp_body g args).sound)
+
+/-! ## The contract's programs -/
+
+theorem pre_derivable (a b c : Int) :
+    Derivable registry W (fun m => Entered ["_x", "lo", "hi"] [.int a, .int b, .int c] m ∧ True)
+      pre (fun v _ => v.truthy = true → b ≤ c) := by
+  have := int_le
+  simp only [pre, preProgram, body, List.drop]
+  derive_triple
+  rintro m ⟨⟨-, -, hlo, hhi, -⟩, -⟩
+  simp [triple_simp, hlo, hhi]
+
+theorem call_derivable (a b c : Int) (hle : b ≤ c) :
+    Derivable registry W
+      (fun m => TopLevel m ∧ Entered (argNames 3) [.int a, .int b, .int c] m ∧ True)
+      call (ClampPost (a, b, c) []) := by
+  have := arith_const
+  have := clamp_spec
+  simp only [call, callProgram, body, List.drop]
+  derive_triple
+  rintro m ⟨htop, ⟨-, ha, hb, hc, -⟩, -⟩
+  refine ⟨htop, (a, b, c), ⟨rfl, ?_, hle⟩, fun _ _ _ h => h⟩
+  simp only [List.cons.injEq, and_true]
+  exact ⟨ha, hb, hc⟩
+
+theorem post_derivable (a b c : Int) (v : Value) :
+    Derivable registry W
+      (fun m => Entered ["x", "lo", "hi", "r"] [.int a, .int b, .int c, v] m ∧
+        ClampPost (a, b, c) [] v m)
+      post (fun w _ => w.truthy = true) := by
+  have := int_le
+  have := int_eq
+  have := int_lt
+  have := int_gt
+  simp only [post, postProgram, body, List.drop]
+  derive_triple using HeapWorld.setLocal
+  rintro m ⟨⟨hready, hx, hlo, hhi, hr, -⟩, r, rfl, h1, h2, h3⟩
+  simp only at h1 h2 h3
+  simp [triple_simp, hready, hx, hlo, hhi, hr]
+  omega
+
+theorem proof : Statement := by
+  intro x lo hi rest ht
+  obtain ⟨hx, hlo, hhi, -⟩ := id ht
+  obtain ⟨a, rfl⟩ : ∃ a, x = .int a := by cases x <;> simp_all [denM, isIntV]
+  obtain ⟨b, rfl⟩ : ∃ b, lo = .int b := by cases lo <;> simp_all [denM, isIntV]
+  obtain ⟨c, rfl⟩ : ∃ c, hi = .int c := by cases hi <;> simp_all [denM, isIntV]
+  exact holdsAt_of_triples (HeapWorld.frameFree _)
+    (RootClean.world (Checker.Soundness.rootCleanB_sound world_dispatch.1) [] rest)
+    (HeapWorld.world _ _ _) (fun _ => True) (fun _ _ _ h => h) trivial (b ≤ c)
+    (ClampPost (a, b, c) []) (fun _ _ _ _ h => h) (by decide) (by decide) (by simp only [List.length]; decide)
+    (fun _ => (pre_derivable a b c).sound) (fun _ hle => (call_derivable a b c hle).sound)
+    (fun _ v ⟨r, hv, _⟩ => hv ▸ den_int r) (fun v => (post_derivable a b c v).sound) ht

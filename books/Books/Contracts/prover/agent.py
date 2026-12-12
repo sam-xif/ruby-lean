@@ -20,7 +20,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 
-from . import lean
+from . import lean, logic
 from .paths import BOOKS, CONTRACTS, ROOT
 
 MODEL = "claude-opus-5-5"
@@ -335,6 +335,66 @@ is
 {add}
 ```
 
+## Typed contracts through the program logic
+
+A typed header also imports `Books.ProgramLogic.ContractProofs` and opens
+`Books.ProgramLogic`: a Hoare logic over the model's `Expr`
+(`Books/ProgramLogic/README.md`). A proof in it follows the program's syntax, one
+rule per construct, and each rule is proved sound once, so the proof does not run
+the machine except for a few facts about `m₀`. It needs no step counts, and it
+checks faster than a proof by running: `Lists.add`'s file checks in 4 s against
+10 s, of which the header takes 2. Use it where it reaches, and run the machine where it does not; the
+two mix, since a fact the logic needs can be proved by running.
+
+`Triple W P e Q`: from a machine where the world invariant `W` and `P` hold,
+evaluating `e` returns a value `v` and leaves a machine where `W` and `Q v` hold,
+with the same frame stack. `Derivable registry W P e Q` is a derivation from the
+registry's rules; `.sound` turns it into the triple. `derive_triple` builds the
+derivation from the program and leaves one goal, the verification condition: that
+the precondition gives what the program needs. The way to prove a contract:
+
+1. **The world.** `W := HeapWorld m₀.heap` (`m₀`'s objects, then any others). The
+   first array argument is `slot m₀ 0` and `ArrAtIn m₀.heap xs` says it holds
+   `xs`.
+2. **The facts about `m₀`, in one theorem.** The kernel reduces `m₀` again in every
+   declaration that needs it, about 1.5 s each, so put every fact that needs it in
+   one conjunction proved by `kernel_rfl` (`world_dispatch` below): the constants
+   the programs read, the entry into each of the program's methods they call
+   (`methodFrame`), and each builtin they call, as a dispatch with the rest of the
+   machine unknown (`withArr` for the array argument). Then get what the rules
+   need by instantiating lemmas proved for any heap: `TopConst.of_grownHeap`,
+   `MethodEntry.of_frame`, `push_spec_of`, `reader_spec_of`, `self_arg_spec_of`
+   (`Books/ProgramLogic/Worlds/ArrayArg.lean`), `IntBinop.of_grownHeap`,
+   `RootClean.world`. Elsewhere, do not make the kernel compare a closed term that
+   mentions `m₀` (`m₀.heap.objs.size` with `slot m₀ 0`, say): use the lemmas
+   stated with `slot` (`arrElems_slot`).
+3. **The program's methods.** A method the call reaches gets a `Spec` from a
+   derivation of its body, by `spec_of_body` (`Books/ProgramLogic/Method.lean`).
+4. **The contract's three programs.** For each: `simp only [pre, preProgram, body,
+   List.drop]` (and the same for `call` and `post`) to expose the expression, put
+   the facts in the context (`have := push_spec`), then `derive_triple` (`using
+   HeapWorld.setLocal` when the program binds a local), and prove what is left.
+   A builtin's specification that changes nothing takes the caller's frames as
+   its ghost, so its postcondition says they are unchanged; `getLocal_of_frames`
+   then reads the caller's locals after the call.
+5. **The bridge.** `holdsAt_of_triples` (`Books/ProgramLogic/Contract.lean`) gives
+   `HoldsAt` from the three triples.
+
+Not covered yet: loops, blocks, Strings, objects other than the array arguments,
+calls without a receiver, and methods with parameters other than required
+positional ones. For those, run the machine as above, or prove the `Spec` or
+world fact the logic needs by running and use it in a derivation. If you prove a
+general lemma that would make a good rule, say so in your last message.
+
+{logic_index}
+
+The proof of `Lists.add`'s contract through the logic, accepted with the header
+`bin/prove-contracts` writes for it:
+
+```lean
+{add_logic}
+```
+
 ## A worked loop proof (not in contract form)
 
 `Books/FastPower/Fast/Proof.lean` proves a squaring loop correct with an
@@ -362,6 +422,8 @@ def system_prompt() -> str:
         fast=_read("books/Books/FastPower/Fast/Proof.lean"),
         denotation=_read("books/Books/Contracts/Denotation.lean"),
         add=_read("books/Books/Contracts/prover/examples/add.proof"),
+        add_logic=_read("books/Books/Contracts/prover/examples/add_logic.proof"),
+        logic_index=logic.index(),
     )
 
 
@@ -400,6 +462,7 @@ class Result:
     proved: bool
     proof: str | None = None
     audit: str | None = None
+    uses: list[str] | None = None
     turns: int = 0
     reason: str = ""
     transcript: list = field(default_factory=list)
@@ -482,7 +545,7 @@ class Prover:
         self.max_turns = max_turns
         self.log = log or (lambda msg: print(msg, file=sys.stderr, flush=True))
         self.client = client or _client()
-        self.accepted: tuple[str, str] | None = None
+        self.accepted: tuple[str, str, list[str] | None] | None = None
         self.session = lean.Session(h)
 
     def tool(self, block) -> tuple[str, bool]:
@@ -499,7 +562,7 @@ class Prover:
             self.log(f"    check_proof ({len(args['proof'])} chars)")
             outcome, whole = self.session.check(args["proof"])
             if outcome.ok:
-                self.accepted = (whole, outcome.audit)
+                self.accepted = (whole, outcome.audit, outcome.uses)
                 return "ACCEPTED", False
             return _clip(outcome.messages), True
         if block.name == "read_file":
@@ -581,8 +644,9 @@ class Prover:
                 )
             messages.append({"role": "user", "content": results})
             if self.accepted:
-                proof, audit = self.accepted
-                return Result(True, proof=proof, audit=audit, turns=turn, transcript=messages)
+                proof, audit, uses = self.accepted
+                return Result(True, proof=proof, audit=audit, uses=uses, turns=turn,
+                              transcript=messages)  # fmt: skip
         return Result(
             False,
             turns=self.max_turns,

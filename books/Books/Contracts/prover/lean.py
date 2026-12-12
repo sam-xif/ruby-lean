@@ -272,9 +272,12 @@ def leaves_of(contract: dict, sentinels: list | None = None) -> list[dict]:
 KINDS = ("pre", "post", "setup", "call")
 
 
-def header(contract: dict, sentinels: list | None = None) -> Header:
-    """The Lean statement of `contract` (one entry of the extractor's output)."""
-    if contract.get("typed"):
+def header(contract: dict, sentinels: list | None = None, typed: bool = False) -> Header:
+    """The Lean statement of `contract` (one entry of the extractor's output). A
+    contract the extractor can state the typed way without needing to (Integer
+    arguments only) is stated that way if `typed`, so the program logic can prove it."""
+    t = contract.get("typed")
+    if t and (t.get("required", True) or typed):
         return typed_header(contract)
     name = contract_name(contract)
     leaves = leaves_of(contract, sentinels)
@@ -495,6 +498,7 @@ def m₀ : Machine := finished {DEFINITIONS_FUEL} defs"""
 
     text = f"""import Books.Contracts.Denotation
 import Books.Contracts.MachineTerm
+import Books.ProgramLogic.ContractProofs
 
 /-!
 # The contract of `{call}`
@@ -512,12 +516,14 @@ part between them was written to prove it.
 The statement is the type-soundness book's reading of the `sig`
 (`Books/Contracts/Denotation.lean`): for every machine of the world, the program's
 machine after its definitions, then one Array per array argument, then any objects
-(`rest`), and for all arguments of the `sig`'s types, `HoldsAt`.
+(`rest`), and for all arguments of the `sig`'s types, `HoldsAt`. The program logic
+(`Books/ProgramLogic/`) is imported, to prove it with.
 -/
 namespace {module_name(name)}
 open RubyCore RubyCore.Interp Books Books.Contracts Books.Contracts.Denotation
 open Checker.Soundness (denM arrElems?)
 open Books.Contracts.MachineTerm (classPayload)
+open Books.ProgramLogic
 
 set_option maxRecDepth 1000000
 set_option maxHeartbeats 0
@@ -608,11 +614,15 @@ SEPARATOR = "\n/-! ## The proof -/\n\n"
 
 def footer(h: Header, audit: str | None = None) -> str:
     """The acceptance check. With `audit` (the axiom line Lean printed), the file
-    is the final one, and the audit is fixed with `#guard_msgs`."""
+    is the final one, and the audit is fixed with `#guard_msgs`. Without it, a
+    typed statement's check also lists what the proof took from the program logic
+    (`#logic_uses`, `Books/ProgramLogic/Usage.lean`)."""
     root = f"_root_.{h.module}"
     check = f"#print axioms {root}.contract_holds"
     if audit:
         check = f"/-- info: {audit} -/\n#guard_msgs in\n{check}"
+    elif h.typed:
+        check += f"\n\n#logic_uses {root}.contract_holds"
     return f"""
 /-! ## The check -/
 
@@ -642,6 +652,9 @@ class Outcome:
     ok: bool
     messages: str
     audit: str | None = None
+    # The program logic's theorems the proof used, without `Books.ProgramLogic.`;
+    # None when the statement is not typed, so the check did not ask.
+    uses: list[str] | None = None
 
 
 class Cancelled(Exception):
@@ -759,8 +772,13 @@ def _wait(p: subprocess.Popen, timeout: int) -> str | None:
 # header or a rebuilt book gets a new one.
 HEADERS = os.path.join(BOOKS, ".lake", "contract-headers")
 
-# The books' compiled modules a header imports, directly or not.
-HEADER_IMPORTS = ("Contract", "Denotation", "MachineTerm", "Explore")
+# The books' compiled modules a header imports, directly or not, under
+# `.lake/build/lib/lean/Books`. A module that imports others is rebuilt when they
+# change, so the program logic is covered by the one module headers import.
+HEADER_IMPORTS = (
+    "Contracts/Contract", "Contracts/Denotation", "Contracts/MachineTerm", "Contracts/Explore",
+    "ProgramLogic/ContractProofs",
+)  # fmt: skip
 
 # Compiled modules not used for this long are removed.
 HEADER_DAYS = 14
@@ -775,11 +793,11 @@ def module_file(module: str, suffix: str) -> str:
 
 def _fingerprint() -> str:
     """When the compiled books a header imports were built."""
-    lib = os.path.join(BOOKS, ".lake", "build", "lib", "lean", "Books", "Contracts")
+    lib = os.path.join(BOOKS, ".lake", "build", "lib", "lean", "Books")
     parts = []
     for name in HEADER_IMPORTS:
         try:
-            st = os.stat(os.path.join(lib, name + ".olean"))
+            st = os.stat(os.path.join(lib, *name.split("/")) + ".olean")
             parts.append(f"{name}:{st.st_size}:{st.st_mtime_ns}")
         except OSError:
             parts.append(f"{name}:missing")
@@ -930,6 +948,18 @@ def axiom_line(h: Header, output: str) -> str | None:
     return m.group(0)
 
 
+LOGIC = "Books.ProgramLogic."
+
+
+def logic_uses(output: str) -> list[str] | None:
+    """What `#logic_uses` printed: the program logic's theorems a proof used."""
+    m = re.search(r"program logic uses: \[([^\]]*)\]", output)
+    if m is None:
+        return None
+    names = [n.strip() for n in m.group(1).split(",") if n.strip()]
+    return [n.removeprefix(LOGIC) for n in names]
+
+
 def check(h: Header, proof: str, timeout: int = 900) -> Outcome:
     """Is `proof` a proof of the contract? Only this decides."""
     bad = forbidden(proof)
@@ -949,7 +979,7 @@ def check(h: Header, proof: str, timeout: int = 900) -> Outcome:
     extra = axioms - STANDARD_AXIOMS
     if extra:
         return Outcome(False, f"the proof depends on non-standard axioms: {sorted(extra)}")
-    return Outcome(True, out, audit)
+    return Outcome(True, out, audit, logic_uses(out))
 
 
 def explore(h: Header, code: str, timeout: int = 600) -> str:

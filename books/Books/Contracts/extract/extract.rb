@@ -446,13 +446,18 @@ module ContractExtract
     # values in a machine, not built by a program. The programs here state its
     # parts; each binds its parameters to nil first, so that the desugarer reads
     # them as locals, and the prover drops those assignments again.
+    #
+    # A contract without an Array can be stated that way too, when its arguments
+    # are Integers: `required` is false, and the prover uses this statement only
+    # when asked to (`--typed`), since the program logic proves only this form.
     def typed(c, where, params, types, returns, leaves, receiver, definitions, pre, post)
       (types, tys), (returns, ret) = types, returns
-      unless tys.any? { |t| SigTypes.array?(t) } || SigTypes.array?(ret)
+      required = tys.any? { |t| SigTypes.array?(t) } || SigTypes.array?(ret)
+      unless required
         if leaves.any? { |l| l["type"] == "IntArray" }
           raise Unsupported, "#{where}: a T::Array[Integer] may be a method's argument, not a constructor's"
         end
-        return nil
+        return nil unless optionally_typed?(c, tys)
       end
 
       bad = types.zip(tys).find { |_, t| ![{ "tag" => "int" }, INT_ARRAY].include?(t) }
@@ -465,6 +470,7 @@ module ContractExtract
 
       call_args = params.each_index.map { |i| "__contract_a#{i}" }
       {
+        "required" => required,
         "arguments" => tys.map { |t| SigTypes.lean(t) },
         "returns" => lean_type(ret, returns, where),
         "definitions" => "#{definitions}\n",
@@ -474,6 +480,12 @@ module ContractExtract
         "post_program" => condition_program(*post),
         "call_program" => condition_program(call_args, "#{receiver}.#{c[:name]}(#{call_args.join(", ")})")
       }
+    end
+
+    # Whether a contract without an Array can be stated the typed way as well:
+    # Integer arguments, a `def self.` method, and no `modifies`.
+    def optionally_typed?(c, tys)
+      tys.all?({ "tag" => "int" }) && c[:def].receiver && !c[:modifies]
     end
 
     # A sig type, read by the type-soundness book's reader (sig_types.rb), with

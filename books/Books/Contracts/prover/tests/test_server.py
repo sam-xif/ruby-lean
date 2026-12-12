@@ -92,7 +92,8 @@ class FakeProver:
             if good:
                 emit("check", {"what": candidates[0][0], "ok": True, "messages": ""})
                 r = pipeline.Result(pipeline.PROVED, "checks", lean_file=f"-- {label}\n",
-                                    proof="PROOF", audit="axioms", **base)  # fmt: skip
+                                    proof="PROOF", audit="axioms", uses=["back_seq_one"],
+                                    **base)  # fmt: skip
             else:
                 r = pipeline.Result(pipeline.UNPROVED, "no proof", transcript='[{"x": 1}]', **base)
         emit("result", r.to_json())
@@ -252,8 +253,42 @@ def test_a_proved_statement_is_reused(server):
     assert statuses(job) == {"M.inc": "proved"}
     assert prover.calls[-1][2] == []
     h = job["tasks"][0]["statement_hash"]
-    assert c._request("GET", f"/v1/proofs/{h}")["proof"] == "PROOF"
+    kept = c._request("GET", f"/v1/proofs/{h}")
+    assert (kept["proof"], kept["uses"]) == ("PROOF", ["back_seq_one"])
     assert client_mod.exit_status(job) == 0
+    assert c._request("GET", "/v1/logic-usage") == {
+        "proofs": 1,
+        "using_logic": 1,
+        "theorems": [{"name": "back_seq_one", "proofs": 1}],
+    }
+
+
+def test_logic_usage_counts_and_an_older_store(tmp_path):
+    import sqlite3
+
+    from prover.server.store import Store
+
+    # A store made before proofs recorded what they used gains the column.
+    old = tmp_path / "old"
+    old.mkdir()
+    db = sqlite3.connect(old / "server.db")
+    db.execute(
+        "create table proofs (statement_hash text primary key, name text not null, "
+        "lean_file text not null, proof text not null, audit text, created real not null)"
+    )
+    db.execute("insert into proofs values ('h0', 'X', 'f', 'p', null, 0)")
+    db.commit()
+    db.close()
+    store = Store(str(old))
+    assert store.proof("h0")["uses"] is None
+    store.put_proof("h1", "A", "f", "p", "a", ["back_call", "spec_of_body"])
+    store.put_proof("h2", "B", "f", "p", "a", ["back_call"])
+    store.put_proof("h3", "C", "f", "p", "a", [])
+    assert store.logic_usage() == {
+        "proofs": 3, "using_logic": 2,
+        "theorems": [{"name": "back_call", "proofs": 2}, {"name": "spec_of_body", "proofs": 1}],
+    }  # fmt: skip
+    Store(str(old))  # opening it again adds nothing
 
 
 @pytest.mark.parametrize(
@@ -269,6 +304,7 @@ def test_a_proved_statement_is_reused(server):
         ({"entry": "lib/main.rb", "options": {"cruby": True}}, "unknown options"),
         ({"entry": "lib/main.rb", "options": {"samples": 10**6}}, "from 0 to"),
         ({"entry": "lib/main.rb", "options": {"effort": "huge"}}, "`effort` is one of"),
+        ({"entry": "lib/main.rb", "options": {"typed": "yes"}}, "`typed` is true or false"),
         ({}, "`entry`"),
     ],
 )  # fmt: skip
@@ -284,10 +320,11 @@ def test_agent_jobs_when_allowed(server):
     c, _, prover = server(allow_agent=True)
     sid = c.upload(files())["snapshot_id"]
     job = wait_done(c, c.start(sid, "lib/main.rb", ["K#same"], mode="agent",
-                               options={"effort": "low", "max_turns": 3})["id"])  # fmt: skip
+                               options={"effort": "low", "max_turns": 3, "typed": True})["id"])  # fmt: skip
     assert statuses(job) == {"K#same": "unproved"}
     opts = prover.calls[-1][1]
     assert (opts.agent, opts.effort, opts.max_turns, opts.cruby) == (True, "low", 3, False)
+    assert opts.typed
     assert c.health()["agent"] is True
 
 
@@ -375,7 +412,7 @@ def test_the_server_refuses_to_listen_widely_without_tokens():
 
 
 def test_the_command_line(server, tmp_path, capsys):
-    c, _, _ = server()
+    c, _, prover = server()
     root = tmp_path / "prog"
     for path, text in files().items():
         (root / path).parent.mkdir(parents=True, exist_ok=True)
@@ -386,8 +423,9 @@ def test_the_command_line(server, tmp_path, capsys):
     proof.write_text("PROOF")
     assert set(client_mod.collect(str(root))) == {"lib/contracts.rb", "lib/main.rb"}
     argv = ["--server", c.server, "prove", str(root), "--entry", "lib/main.rb",
-            "--contract", "M.inc", "--proof", f"M.inc={proof}"]  # fmt: skip
+            "--contract", "M.inc", "--proof", f"M.inc={proof}", "--typed"]  # fmt: skip
     assert client_mod.main(argv) == 0
+    assert prover.calls[-1][1].typed
     out = capsys.readouterr().out
     assert "M.inc: PROVED: checks" in out
     assert f"{c.server}/snapshots/" in out

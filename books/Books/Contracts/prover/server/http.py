@@ -12,6 +12,7 @@
     GET    /v1/jobs/{id}/contracts/{label}/lean        the proved Lean file
     GET    /v1/jobs/{id}/contracts/{label}/transcript  the agent's conversation
     GET    /v1/proofs/{statement_hash}           a proof the server keeps
+    GET    /v1/logic-usage                       which program-logic theorems kept proofs use
     GET    /v1/health                            the server's commit, toolchain and settings
     GET    /v1/runtime                           the contracts runtime (runtime/contracts.rb)
     GET    /, /snapshots/{id}, /playground       the web page
@@ -75,6 +76,7 @@ class Handler(BaseHTTPRequestHandler):
             "get_transcript",
         ),
         ("GET", r"/v1/proofs/(?P<h>[0-9a-f]{64})", "get_proof"),
+        ("GET", r"/v1/logic-usage", "get_logic_usage"),
         ("GET", r"/", "page"),
         ("GET", r"/snapshots/(?P<sid>[0-9a-f]+)", "page"),
         ("GET", r"/playground", "page"),
@@ -220,6 +222,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def get_proof(self, h: str) -> None:
         self._json(self.service.proof(h))
+
+    def get_logic_usage(self) -> None:
+        self._json(self.service.logic_usage())
 
     def page(self, sid: str | None = None) -> None:
         with open(os.path.join(WEB, "index.html"), "rb") as fh:

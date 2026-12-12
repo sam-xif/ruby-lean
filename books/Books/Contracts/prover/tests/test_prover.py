@@ -84,13 +84,13 @@ def test_abstract():
 LITERAL = "{ (start defs) with\n  ctl := RubyCore.Ctl.value RubyCore.Value.nil }"
 
 
-def header(c, term_text=None, literal=LITERAL):
+def header(c, term_text=None, literal=LITERAL, typed=False):
     with (
         mock.patch.object(lean, "lean_term", return_value=term_text or term(S[0])),
         mock.patch.object(lean, "export_json", return_value='{"v":1}'),
         mock.patch.object(lean, "machine_literal", return_value=literal),
     ):
-        return lean.header(c, S)
+        return lean.header(c, S, typed)
 
 
 def test_header():
@@ -194,9 +194,29 @@ def test_typed_header():
     # The world's machine is written out, and proved to be the definitions' machine.
     assert "def m₀ : Machine :=\n  { (start defs) with\n    ctl := RubyCore.Ctl.value" in hd.text
     assert "theorem m₀_finished : m₀ = finished 100000 defs := by kernel_rfl" in hd.text
+    # The program logic is imported and opened, to prove the statement with.
+    assert "import Books.ProgramLogic.ContractProofs" in hd.text
+    assert "open Books.ProgramLogic\n" in lean.preamble(hd)
     assert "open Books.Contracts.MachineTerm (classPayload)" in lean.preamble(hd)
     assert lean.preamble(hd).startswith("namespace Books.Contracts.Proved.ListsAdd\n")
     assert lean.preamble(hd).endswith("set_option maxHeartbeats 0")
+
+
+def test_integer_contracts_are_typed_when_asked():
+    c = array_contract()
+    with (
+        mock.patch.object(lean, "typed_header", return_value="typed"),
+        mock.patch.object(lean, "leaves_of", side_effect=lean.ContractError("untyped")),
+    ):
+        c["typed"]["required"] = False
+        with pytest.raises(lean.ContractError, match="untyped"):
+            lean.header(c, S)
+        assert lean.header(c, S, typed=True) == "typed"
+        # One the extractor can only state the typed way is stated so either way.
+        c["typed"]["required"] = True
+        assert lean.header(c, S) == "typed"
+        del c["typed"]["required"]
+        assert lean.header(c, S) == "typed"
 
 
 def test_typed_header_without_a_literal():
@@ -313,6 +333,20 @@ def test_check_rejects(h, ret, why):
         o = lean.check(h, "theorem proof : Statement := x")
     assert not o.ok
     assert why in o.messages
+
+
+def test_a_typed_check_records_what_the_proof_used_of_the_logic(h):
+    th = lean.Header("ArithSumTo", ["n"], S[:1], "HEADER", contract(), typed=True)
+    assert "#logic_uses _root_.Books.Contracts.Proved.ArithSumTo.contract_holds" in lean.footer(th)
+    assert "#logic_uses" not in lean.footer(h)
+    assert "#logic_uses" not in lean.final_file(th, "theorem proof : Statement := x", AUDIT)
+    out = AUDIT + "\nprogram logic uses: [Books.ProgramLogic.back_seq_one, Books.ProgramLogic.A.b]"
+    with mock.patch.object(lean, "lean", return_value=(0, out)):
+        assert lean.check(th, "theorem proof : Statement := x").uses == ["back_seq_one", "A.b"]
+    with mock.patch.object(lean, "lean", return_value=(0, AUDIT + "\nprogram logic uses: []")):
+        assert lean.check(th, "theorem proof : Statement := x").uses == []
+    with mock.patch.object(lean, "lean", return_value=(0, AUDIT)):
+        assert lean.check(h, "theorem proof : Statement := x").uses is None
 
 
 def test_check_without_axioms(h):
@@ -566,7 +600,8 @@ def test_agent_explores_then_proves(h):
         message(block("tool_use", id="3", name="check_proof", input={"proof": "good"})),
     ]  # fmt: skip
     p, client = prover(h, script)
-    outcomes = {"bad": lean.Outcome(False, "error: x"), "good": lean.Outcome(True, "", "AUDIT")}
+    outcomes = {"bad": lean.Outcome(False, "error: x"),
+                "good": lean.Outcome(True, "", "AUDIT", ["back_seq_one"])}  # fmt: skip
     with (
         mock.patch.object(lean.Session, "run", return_value="ok") as run,
         mock.patch.object(
@@ -577,7 +612,7 @@ def test_agent_explores_then_proves(h):
     assert r.proved
     run.assert_called_once_with("#check 1", keep=True)
     # The recorded proof is the kept blocks, then what was submitted.
-    assert (r.proof, r.audit, r.turns) == ("kept\n\ngood", "AUDIT", 3)
+    assert (r.proof, r.audit, r.uses, r.turns) == ("kept\n\ngood", "AUDIT", ["back_seq_one"], 3)
     req = client.requests[0]
     assert req["model"] == "claude-opus-5-5"
     assert req["thinking"] == {"type": "adaptive"}
@@ -668,6 +703,11 @@ def test_prompts(h):
     assert "theorem proof : Statement" in system
     assert "def Accepts" in system
     assert "loopHead" in system
+    # The program logic: how to use it, its rules, and a worked proof.
+    assert "## Typed contracts through the program logic" in system
+    assert "* `method_call` (Rules/Call.lean)" in system
+    assert "theorem back_if_else " in system
+    assert "holdsAt_of_triples (HeapWorld.frameFree _)" in system
     first = agent.first_message(h, {"sum.rb": "def f; end"}, "3 inputs", "LOOK")
     assert "Arith.sum_to" in first
     assert "### sum.rb" in first

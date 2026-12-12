@@ -32,14 +32,21 @@ def run(proofs=(), options=None, tests=CLEAN, check=None, known=None, cancel=Non
 
 def test_a_known_proof_that_checks():
     def ok(h, p):
-        return lean.Outcome(p == "good", "", "AUDIT")
+        return lean.Outcome(p == "good", "", "AUDIT", ["back_seq_one"])
 
     result, events = run([("mine", "bad")], check=ok, known=lambda h: [("stored", "good")])
     assert result.status == pipeline.PROVED
     assert result.detail == "stored checks"
+    assert (result.audit, result.uses) == ("AUDIT", ["back_seq_one"])
     assert result.statement_hash == pipeline.statement_hash(HEADER)
     assert [e for e, _ in events] == ["phase", "stated", "log", "phase", "tested", "phase",
                                       "check", "phase", "check", "result"]  # fmt: skip
+
+
+def test_the_typed_option_reaches_the_statement():
+    with mock.patch.object(lean, "header", side_effect=lean.ContractError("x")) as hd:
+        pipeline.prove_contract(CONTRACT, [1], {}, pipeline.Options(agent=False, typed=True))
+    assert hd.call_args[0] == (CONTRACT, [1], True)
 
 
 def test_a_failed_check_says_why():

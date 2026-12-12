@@ -40,8 +40,11 @@ create table if not exists events (
 create index if not exists events_job on events (job_id, id);
 create table if not exists proofs (
   statement_hash text primary key, name text not null, lean_file text not null,
-  proof text not null, audit text, created real not null);
+  proof text not null, audit text, created real not null, uses text);
 """
+
+# Columns added after a table was first made: (table, column, type).
+ADDED_COLUMNS = [("proofs", "uses", "text")]
 
 # Limits on an upload.
 MAX_FILES = 500
@@ -86,6 +89,10 @@ class Store:
         )
         self._db.row_factory = sqlite3.Row
         self._db.executescript(SCHEMA)
+        for table, column, kind in ADDED_COLUMNS:
+            have = {r["name"] for r in self._db.execute(f"pragma table_info({table})")}
+            if column not in have:
+                self._db.execute(f"alter table {table} add column {column} {kind}")
 
     def _q(self, sql: str, args=()) -> list[sqlite3.Row]:
         with self._lock:
@@ -245,15 +252,37 @@ class Store:
 
     # ── proofs ────────────────────────────────────────────────────────────────
 
-    def put_proof(self, statement_hash: str, name: str, lean_file: str, proof: str, audit) -> None:
+    def put_proof(self, statement_hash: str, name: str, lean_file: str, proof: str, audit,
+                  uses: list[str] | None = None) -> None:  # fmt: skip
         self._x(
-            "insert or replace into proofs values (?, ?, ?, ?, ?, ?)",
-            (statement_hash, name, lean_file, proof, audit, time.time()),
-        )
+            "insert or replace into proofs (statement_hash, name, lean_file, proof, audit, "
+            "created, uses) values (?, ?, ?, ?, ?, ?, ?)",
+            (statement_hash, name, lean_file, proof, audit, time.time(),
+             None if uses is None else json.dumps(uses)),
+        )  # fmt: skip
 
     def proof(self, statement_hash: str) -> dict | None:
         rows = self._q("select * from proofs where statement_hash = ?", (statement_hash,))
-        return dict(rows[0]) if rows else None
+        if not rows:
+            return None
+        out = dict(rows[0])
+        out["uses"] = None if out["uses"] is None else json.loads(out["uses"])
+        return out
+
+    def logic_usage(self) -> dict:
+        """How many kept proofs use each of the program logic's theorems, and how
+        many kept proofs used the logic at all, of how many that could."""
+        rows = self._q("select uses from proofs where uses is not null")
+        counts: dict[str, int] = {}
+        using = 0
+        for r in rows:
+            names = json.loads(r["uses"])
+            using += bool(names)
+            for n in names:
+                counts[n] = counts.get(n, 0) + 1
+        ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        return {"proofs": len(rows), "using_logic": using,
+                "theorems": [{"name": n, "proofs": c} for n, c in ranked]}  # fmt: skip
 
     # ── transcripts ───────────────────────────────────────────────────────────
 

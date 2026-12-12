@@ -234,6 +234,8 @@ class Service:
         if bad:
             raise BadRequest(f"unknown options {bad}; known: {sorted(allowed)}")
         opts = pipeline.Options(**raw)
+        if not isinstance(opts.typed, bool):
+            raise BadRequest("`typed` is true or false")
         if opts.effort not in EFFORTS:
             raise BadRequest(f"`effort` is one of {EFFORTS}")
         for name, cap in (
@@ -292,6 +294,9 @@ class Service:
         if proof is None:
             raise KeyError(f"no proof of {statement_hash}")
         return proof
+
+    def logic_usage(self) -> dict:
+        return self.store.logic_usage()
 
     def _task(self, jid: str, label: str) -> dict:
         for t in self.job(jid)["tasks"]:
@@ -365,7 +370,7 @@ class Service:
     def _finish(self, jid: str, label: str, result: pipeline.Result) -> None:
         if result.status == pipeline.PROVED and result.statement_hash:
             self.store.put_proof(result.statement_hash, result.name, result.lean_file,
-                                 result.proof, result.audit)  # fmt: skip
+                                 result.proof, result.audit, result.uses)  # fmt: skip
         if result.transcript:
             self.store.put_transcript(jid, label, result.transcript)
         data = result.to_json()

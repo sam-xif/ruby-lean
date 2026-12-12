@@ -359,8 +359,8 @@ class TestExtract < Minitest::Test
 
   def test_array_arguments_are_stated_with_denm
     add, id = extract("main.rb" => ARRAYS)["contracts"]
-    assert_nil id["typed"]
     t = add["typed"]
+    assert t["required"]
     assert_equal ["(.arrayOf .int)", ".int"], t["arguments"]
     assert_equal "(.arrayOf .int)", t["returns"]
     assert_equal %w[a x r], t["post_params"]
@@ -369,6 +369,25 @@ class TestExtract < Minitest::Test
                  t["call_program"]
     assert_equal "IntArray", add["leaves"][0]["type"]
     assert_equal %w[arr x], add["arguments"]
+  end
+
+  def test_integer_contracts_may_be_stated_with_denm
+    id = extract("main.rb" => ARRAYS)["contracts"][1]
+    t = id["typed"]
+    refute t["required"]
+    assert_equal [".int"], t["arguments"]
+    assert_equal ".int", t["returns"]
+    assert_equal "__contract_a0 = nil\n(Lists.id(__contract_a0)\n)\n", t["call_program"]
+    {
+      "an instance method" => contract_in("post { |n, r| true }\n  def f(n) = n",
+                                          sig: "sig { params(n: Integer).returns(Integer) }"),
+      "a String argument" => contract_in("post { |s, r| true }\n  def self.f(s) = 1",
+                                         sig: "sig { params(s: String).returns(Integer) }"),
+      "a modifies block" => contract_in("modifies { |n| [] }\n  def self.f(n) = n",
+                                        sig: "sig { params(n: Integer).returns(Integer) }")
+    }.each do |what, src|
+      assert_nil extract("main.rb" => src)["contracts"][0]["typed"], what
+    end
   end
 
   def test_an_array_test_runs_under_cruby
