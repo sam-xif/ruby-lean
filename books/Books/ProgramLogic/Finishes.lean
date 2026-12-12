@@ -7,8 +7,8 @@ import Books.Lib.Exec
 
 The facts about `Finishes` that the rules' soundness proofs are built from:
 
-* `Finishes.here` and `Finishes.step`: a run that is at its answer point, and one
-  that takes an ordinary step first;
+* `Finishes.here`, `Finishes.step` and `Finishes.unstep`: a run that is at its
+  answer point, and one that takes an ordinary step first;
 * `Finishes.pushK`: a run under extra continuation frames is the run alone, then
   its value delivered to those frames. This is what makes the rules compositional;
 * `Finishes.returns`: a value answer is a normal termination, `Books.Returns`.
@@ -32,6 +32,13 @@ theorem Finishes.step {m m₁ m' : Machine} {a : Answer} (hap : answerPoint m = 
     (hs : Interp.stepFn m = .next m₁) (h : Finishes m₁ a m') : Finishes m a m' := by
   obtain ⟨f, r, h⟩ := h
   exact ⟨f + 1, r, by rw [runA_succ hap]; simp [hs, h]⟩
+
+theorem Finishes.unstep {m m₁ m' : Machine} {a : Answer} (hap : answerPoint m = none)
+    (hs : Interp.stepFn m = .next m₁) (h : Finishes m a m') : Finishes m₁ a m' := by
+  obtain ⟨f, r, e⟩ := h
+  cases f with
+  | zero => rw [runA_zero hap] at e; cases e
+  | succ f => rw [runA_succ hap] at e; simp only [hs] at e; exact ⟨f, r, e⟩
 
 theorem Finishes.answerPoint {m m' : Machine} {a : Answer} (h : Finishes m a m') :
     answerPoint m' = some a :=
@@ -65,7 +72,7 @@ theorem Finishes.returns {m m' : Machine} {v : Value} (h : Finishes m (.val v) m
 
 /-- The conclusion of a triple, as a normal termination. -/
 theorem Triple.returns {W P : Assn} {e : Expr} {Q : Post} (h : Triple W P e Q) {m : Machine}
-    (hc : RootClean m) (hw : W m) (hp : P m) :
+    (hc : RootClean m) (hw : W (idle m)) (hp : P (idle m)) :
     ∃ v m', Returns (resume m e) v m' ∧ W (idle m') ∧ Q v (idle m') :=
   let ⟨v, m', hf, _, hw', hq⟩ := h m hc hw hp
   ⟨v, m', hf.returns, hw', hq⟩

@@ -16,9 +16,9 @@ that value and the machine it leaves.
 * `RootClean` (no Enumerator fiber is running or retained) holds at both ends of
   every triple. It is what lets a run be composed with the continuation frames
   around it (`runA_pushK`), so every rule gets it and every rule keeps it.
-* Assertions read the machine with nothing in flight (`idle`): `P` is asked of
-  the machine a triple starts from, and `W` and `Q` of the machine it leaves, with
-  its control and continuation cleared. So a literal's rule is `P ⊢ Q v`, not a
+* Assertions read the machine with nothing in flight (`idle`): `W` and `P` are
+  asked of the machine a triple starts from, and `W` and `Q` of the machine it
+  leaves, each with its control and continuation cleared. So a literal's rule is `P ⊢ Q v`, not a
   statement about control words.
 * `W` is the world invariant: what a rule may assume of every machine, such as
   "`Integer#+` is the builtin". It is a parameter, so a rule does not depend on
@@ -48,7 +48,7 @@ def Finishes (m : Machine) (a : Answer) (m' : Machine) : Prop :=
 
 /-- **The triple.** Total correctness of `e`, under world invariant `W`. -/
 def Triple (W P : Assn) (e : Expr) (Q : Post) : Prop :=
-  ∀ m, RootClean m → W m → P m →
+  ∀ m, RootClean m → W (idle m) → P (idle m) →
     ∃ v m', Finishes (resume m e) (.val v) m' ∧ RootClean m' ∧ W (idle m') ∧ Q v (idle m')
 
 end Books.ProgramLogic
