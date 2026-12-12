@@ -4,8 +4,9 @@ import Books.ProgramLogic.Rule
 # Structural rules
 
 Rules that do not look at the expression: strengthening the precondition and
-weakening the postcondition (`conseq`), and taking an existential or a pure fact
-out of the precondition (`exists_pre`, `pure_pre`).
+weakening the postcondition (`conseq`), taking an existential or a pure fact
+out of the precondition (`exists_pre`, `pure_pre`), and adding the world to it
+(`world_pre`), which every triple's start satisfies.
 -/
 set_option autoImplicit false
 namespace Books.ProgramLogic
@@ -34,5 +35,12 @@ def pure_pre : Rule where
   sem := by
     intro W φ P e Q h m hc hw ⟨hφ, hp⟩
     exact h hφ m hc hw hp
+
+def world_pre : Rule where
+  name := "world_pre"
+  form J := ∀ W P e Q, J W (fun m => W m ∧ P m) e Q → J W P e Q
+  sem := by
+    intro W P e Q h m hc hw hp
+    exact h m hc hw ⟨hw, hp⟩
 
 end Books.ProgramLogic

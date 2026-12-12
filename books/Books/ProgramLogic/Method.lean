@@ -76,6 +76,12 @@ def FrameFree (W : Assn) : Prop :=
 /-- The current frame. -/
 abbrev frameOf (m : Machine) : Frame := m.frames.getD (m.stack.headD 0) default
 
+/-- The current frame is ready for locals, and its locals begin with `L`. A body
+    starts with its parameters so; a call that only pushes a frame of its own and
+    returns keeps it, so the caller's parameters are known after the call. -/
+def LocalsAt (L : List (String × Value)) : Assn := fun m =>
+  FrameReady m ∧ ∃ rest, (frameOf m).locals = L ++ rest
+
 theorem getLocal_of_find {m : Machine} (h : FrameReady m) {x y : String} {v : Value}
     (hf : (frameOf m).locals.find? (·.1 == x) = some (y, v)) : m.getLocal x = v := by
   obtain ⟨-, ha⟩ := h
@@ -122,8 +128,8 @@ theorem spec_of_body_self {W : Assn} {r : Value} {meth : String} {ps : List Stri
     (hpostF : ∀ g args v, FrameFree (post g args v)) (hps : ps.Nodup)
     (hent : MethodEntry W r meth ps body)
     (hlen : ∀ g args m, pre g args m → args.length = ps.length)
-    (hbody : ∀ g args, Triple W (fun m => Entered ps args m ∧ m.currentFrame.self = r ∧ pre g args m)
-      body (post g args)) :
+    (hbody : ∀ g args, Triple W (fun m => Entered ps args m ∧ LocalsAt (ps.zip args) m ∧
+      m.currentFrame.self = r ∧ pre g args m) body (post g args)) :
     Spec W meth G (fun g v args m => v = r ∧ pre g args m) (fun g _ args => post g args) := by
   rintro g m site _ args hk hc hw ⟨rfl, hpre⟩
   obtain ⟨fr, rest, hself, hal, hloc, hinv⟩ := hent m site args hw (hlen _ _ _ hpre)
@@ -135,6 +141,7 @@ theorem spec_of_body_self {W : Assn} {r : Value} {meth : String} {ps : List Stri
   obtain ⟨v, m₂, f₂, hc₂, hs₂, hw₂, hq₂⟩ :=
     hbody g args m₁ hc hw₁
       ⟨entered_of_frame hready hps (by rw [hfr]; exact hloc),
+        ⟨hready, rest, by rw [hfr]; exact hloc⟩,
         by simpa [m₁, idle, Machine.currentFrame] using hself, hpreF _ _ _ _ _ hpre⟩
   have henter : enter m fr body = pushK [.frameK m.frames.size] (evalIn m₁ body) := by
     simp [enter, pushK, evalIn, m₁, hk]
@@ -155,6 +162,6 @@ theorem spec_of_body {W : Assn} {r : Value} {meth : String} {ps : List String}
     (hbody : ∀ g args, Triple W (fun m => Entered ps args m ∧ pre g args m) body (post g args)) :
     Spec W meth G (fun g v args m => v = r ∧ pre g args m) (fun g _ args => post g args) :=
   spec_of_body_self hW hpreF hpostF hps hent hlen fun g args m hc hw hp =>
-    hbody g args m hc hw ⟨hp.1, hp.2.2⟩
+    hbody g args m hc hw ⟨hp.1, hp.2.2.2⟩
 
 end Books.ProgramLogic

@@ -53,13 +53,51 @@ theorem entered_bindIn (m : Machine) {names : List String} (args : List Value) (
   · show (frameOf _).localAlias = none; rw [frameOf_bindIn]
   · rw [frameOf_bindIn]; simp
 
+theorem localsAt_bindIn (m : Machine) (names : List String) (args : List Value) (e : Expr) :
+    LocalsAt (names.zip args) (idle (bindIn m names args e)) :=
+  ⟨⟨by simp [bindIn, idle], by show (frameOf _).localAlias = none; rw [frameOf_bindIn]⟩,
+    [], by rw [frameOf_bindIn]; simp⟩
+
 theorem topLevel_bindIn (m : Machine) (names : List String) (args : List Value) (e : Expr) :
     TopLevel (idle (bindIn m names args e)) := by
   simp [TopLevel, bindIn, idle, Machine.currentFrame]
 
 /-- **A contract, from triples for its three programs.** `I` is what is known of the
     starting machine `m` (its arguments' contents, say), and `R` what the call
-    establishes of its result; both are about the heap, not the frames. -/
+    establishes of its result; both are about the heap, not the frames. Each
+    program starts with its parameters bound, as `Entered` and as the first locals
+    of its frame (`LocalsAt`), which a program that calls a method reads its
+    parameters through afterwards. -/
+theorem holdsAt_of_triples_locals {W : Assn} (hW : FrameFree W) {m : Machine} (hc : RootClean m)
+    (hw : W (idle m)) {args : List Value} {params : List Checker.Ty} {ret : Checker.Ty}
+    {call pre post : Expr} {preParams postParams : List String}
+    (I : Assn) (hIF : FrameFree I) (hI : I (idle m)) (Pin : Prop) (R : Post)
+    (hRF : ∀ v, FrameFree (R v))
+    (hpren : preParams.Nodup) (hpostn : postParams.Nodup) (hargn : (argNames args.length).Nodup)
+    (hpre : Typed m params args →
+      Triple W (fun m => Entered preParams args m ∧ LocalsAt (preParams.zip args) m ∧ I m) pre
+        (fun v _ => v.truthy = true → Pin))
+    (hcall : Typed m params args → Pin →
+      Triple W (fun m => TopLevel m ∧ Entered (argNames args.length) args m ∧
+        LocalsAt ((argNames args.length).zip args) m ∧ I m) call R)
+    (hret : ∀ m v, R v (idle m) → denM ret m v)
+    (hpost : ∀ v, Triple W (fun m => Entered postParams (args ++ [v]) m ∧
+      LocalsAt (postParams.zip (args ++ [v])) m ∧ R v m) post (fun w _ => w.truthy = true)) :
+    HoldsAt m args params ret call preParams pre postParams post := by
+  rintro htyped ⟨v₀, m₀, hr₀, ht₀⟩
+  obtain ⟨v₁, m₁, f₁, -, -, -, hq₁⟩ := hpre htyped (bindIn m preParams args pre) hc
+    (hW _ _ _ hw) ⟨entered_bindIn m args pre hpren, localsAt_bindIn m _ args pre, hIF _ _ _ hI⟩
+  have hpin : Pin := hq₁ (returns_det hr₀ f₁.returns ▸ ht₀)
+  obtain ⟨v, m', f, hc', -, hw', hR⟩ := hcall htyped hpin (bindIn m _ args call) hc
+    (hW _ _ _ hw)
+    ⟨topLevel_bindIn m _ args call, entered_bindIn m args call hargn,
+      localsAt_bindIn m _ args call, hIF _ _ _ hI⟩
+  obtain ⟨w, m'', f', -, -, -, hq'⟩ := hpost v (bindIn m' postParams (args ++ [v]) post)
+    hc' (hW _ _ _ hw') ⟨entered_bindIn m' _ post hpostn,
+    localsAt_bindIn m' _ _ post, hRF _ _ _ _ hR⟩
+  exact ⟨v, m', f.returns, hret _ _ hR, w, m'', f'.returns, hq'⟩
+
+/-- The same, for programs that do not need `LocalsAt`. -/
 theorem holdsAt_of_triples {W : Assn} (hW : FrameFree W) {m : Machine} (hc : RootClean m)
     (hw : W (idle m)) {args : List Value} {params : List Checker.Ty} {ret : Checker.Ty}
     {call pre post : Expr} {preParams postParams : List String}
@@ -73,16 +111,10 @@ theorem holdsAt_of_triples {W : Assn} (hW : FrameFree W) {m : Machine} (hc : Roo
     (hret : ∀ m v, R v (idle m) → denM ret m v)
     (hpost : ∀ v, Triple W (fun m => Entered postParams (args ++ [v]) m ∧ R v m) post
       (fun w _ => w.truthy = true)) :
-    HoldsAt m args params ret call preParams pre postParams post := by
-  rintro htyped ⟨v₀, m₀, hr₀, ht₀⟩
-  obtain ⟨v₁, m₁, f₁, -, -, -, hq₁⟩ := hpre htyped (bindIn m preParams args pre) hc
-    (hW _ _ _ hw) ⟨entered_bindIn m args pre hpren, hIF _ _ _ hI⟩
-  have hpin : Pin := hq₁ (returns_det hr₀ f₁.returns ▸ ht₀)
-  obtain ⟨v, m', f, hc', -, hw', hR⟩ := hcall htyped hpin (bindIn m _ args call) hc
-    (hW _ _ _ hw)
-    ⟨topLevel_bindIn m _ args call, entered_bindIn m args call hargn, hIF _ _ _ hI⟩
-  obtain ⟨w, m'', f', -, -, -, hq'⟩ := hpost v (bindIn m' postParams (args ++ [v]) post)
-    hc' (hW _ _ _ hw') ⟨entered_bindIn m' _ post hpostn, hRF _ _ _ _ hR⟩
-  exact ⟨v, m', f.returns, hret _ _ hR, w, m'', f'.returns, hq'⟩
+    HoldsAt m args params ret call preParams pre postParams post :=
+  holdsAt_of_triples_locals hW hc hw I hIF hI Pin R hRF hpren hpostn hargn
+    (fun ht m hc hw hp => hpre ht m hc hw ⟨hp.1, hp.2.2⟩)
+    (fun ht hpin m hc hw hp => hcall ht hpin m hc hw ⟨hp.1, hp.2.1, hp.2.2.2⟩) hret
+    (fun v m hc hw hp => hpost v m hc hw ⟨hp.1, hp.2.2⟩)
 
 end Books.ProgramLogic

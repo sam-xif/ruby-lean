@@ -22,7 +22,7 @@ set_option autoImplicit false
 namespace Books.ProgramLogic
 
 def registry : List Rule :=
-  [ conseq, exists_pre, pure_pre,
+  [ conseq, exists_pre, pure_pre, world_pre,
     int_lit, true_lit, false_lit, nil_lit, str_lit,
     local_read, local_write, ivar_read,
     seq_nil, seq_one, seq_cons,

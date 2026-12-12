@@ -93,6 +93,12 @@ include hJ
     (h : ∀ m, P m → Q (Checker.Soundness.ivarOf m.heap m.currentFrame.self x) m) :
     J W P (.var .ivar x) Q :=
   (hJ.rule ivar_read) W P Q x h
+/-- Add the world to the precondition, for a verification condition that needs
+    it. Not a `triple_rule`: it applies to every goal, so a proof uses it by hand,
+    before `derive_triple`. -/
+theorem with_world {P : Assn} {Q : Post} {e : Expr} (h : J W (fun m => W m ∧ P m) e Q) :
+    J W P e Q :=
+  (hJ.rule world_pre) W P e Q h
 @[triple_rule] theorem back_local_write {P : Assn} {Q : Post} {x : String} {e : Expr}
     (hw : ∀ m v, W m → W (m.setLocal x v))
     (h : J W P e (fun v m => Q v (m.setLocal x v))) : J W P (.vasgn .lvar x e) Q :=
