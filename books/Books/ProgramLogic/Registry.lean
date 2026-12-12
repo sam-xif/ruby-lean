@@ -3,6 +3,7 @@ import Books.ProgramLogic.Rules.Literal
 import Books.ProgramLogic.Rules.Local
 import Books.ProgramLogic.Rules.Seq
 import Books.ProgramLogic.Rules.If
+import Books.ProgramLogic.Rules.IntOp
 
 /-!
 # The registry
@@ -22,7 +23,8 @@ def registry : List Rule :=
     int_lit, true_lit, false_lit, nil_lit, str_lit,
     local_read, local_write,
     seq_nil, seq_one, seq_cons,
-    if_else, if_then ]
+    if_else, if_then,
+    int_binop ]
 
 /-- Use a registered rule inside a derivation over the registry. -/
 theorem Closed.rule {J : Judge} (h : Closed registry J) (r : Rule)
