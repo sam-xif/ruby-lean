@@ -5,15 +5,21 @@
 # statement about. `bin/prove-contracts` runs this; see ../extract.rb.
 #
 #   ruby extract-contracts prog.rb
+#   ruby extract-contracts --root DIR prog.rb   # every loaded file must be under DIR
 #
 # Exit status: 0 extracted (a declined contract is listed, with its reason, under
 # "declined"), 3 the program cannot be linked (the reason is on stderr).
 require "json"
 require_relative "../extract"
 
-abort "usage: extract-contracts prog.rb" unless ARGV.length == 1
+root = nil
+if ARGV[0] == "--root"
+  ARGV.shift
+  root = ARGV.shift
+end
+abort "usage: extract-contracts [--root DIR] prog.rb" unless ARGV.length == 1 && (root.nil? || File.directory?(root))
 begin
-  puts JSON.pretty_generate(ContractExtract.extract(ARGV[0]).to_h)
+  puts JSON.pretty_generate(ContractExtract.extract(ARGV[0], root: root).to_h)
 rescue ContractExtract::Unsupported => e
   warn e.message
   exit 3

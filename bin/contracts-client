@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+"""Send a Ruby program to a contract server and follow its proofs.
+
+    bin/contracts-client prove DIR --entry main.rb
+
+See `bin/contracts-client --help` and books/Books/Contracts/README.md.
+"""
+
+import importlib
+import os
+import sys
+
+
+def main() -> int:
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    sys.path.insert(0, os.path.join(root, "books", "Books", "Contracts"))
+    return importlib.import_module("prover.client").main()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

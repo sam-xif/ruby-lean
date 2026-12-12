@@ -35,6 +35,8 @@ UNSTATABLE = "unstatable"
 CANCELLED = "cancelled"
 ERROR = "error"
 FINAL = {PROVED, FALSE, MODEL_BUG, UNPROVED, UNSTATABLE, CANCELLED, ERROR}
+# Not an outcome: a subprocess was stopped from outside, so the work is to be redone.
+INTERRUPTED = "interrupted"
 
 Emit = Callable[[str, dict], None]
 
@@ -102,16 +104,20 @@ def prove_contract(
     emit: Emit | None = None,
     cancel: threading.Event | None = None,
     client=None,
+    known: Callable[[str], list[tuple[str, str]]] | None = None,
 ) -> Result:
     """Take `contract` (one entry of the extractor's output) as far as it goes.
-    `proofs` are (description, Lean text) pairs to check before the agent."""
+    `proofs` are (description, Lean text) pairs to check before the agent;
+    `known(statement_hash)` gives more, once the statement is known."""
     emit = emit or (lambda _event, _data: None)
     try:
         with lean.cancellation(cancel):
             result = _prove(contract, sentinels, sources, options, list(proofs), emit, cancel,
-                            client)  # fmt: skip
+                            client, known)  # fmt: skip
     except lean.Cancelled:
         result = Result(CANCELLED, "cancelled")
+    except lean.Interrupted as e:
+        result = Result(INTERRUPTED, str(e))
     except Exception as e:  # any failure is this contract's outcome, not the caller's crash
         logging.getLogger(__name__).exception("proving %s failed", label(contract))
         result = Result(ERROR, f"{type(e).__name__}: {e}\n{traceback.format_exc()[-2000:]}")
@@ -119,13 +125,16 @@ def prove_contract(
     return result
 
 
-def _prove(contract, sentinels, sources, options, proofs, emit, cancel, client) -> Result:
+def _prove(contract, sentinels, sources, options, proofs, emit, cancel, client, known) -> Result:
     emit("phase", {"phase": "stating"})
     try:
         h = lean.header(contract, sentinels)
     except lean.ContractError as e:
         return Result(UNSTATABLE, f"cannot state it in Lean: {e}")
     base = {"name": h.name, "statement_hash": statement_hash(h)}
+    emit("stated", base)
+    if known:
+        proofs = proofs + list(known(base["statement_hash"]))
     for w in contract.get("warnings", []):
         emit("log", {"line": f"warning: {w}"})
 

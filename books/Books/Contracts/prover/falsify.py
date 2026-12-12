@@ -20,7 +20,7 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
-from .lean import leaves_of, run
+from .lean import leaves_of, run, stopped_from_outside
 from .paths import RUBY, RUBY_LEAN
 
 # Values small enough that a loop bounded by one finishes quickly.
@@ -80,6 +80,8 @@ def cruby(program: str) -> str:
         p = run([RUBY, "-e", CRUBY], stdin=program, timeout=10)
     except subprocess.TimeoutExpired:
         return "?:timeout"
+    if stopped_from_outside(p.returncode):
+        return "?:signal"
     return p.stdout.strip() or f"E:status {p.returncode}"
 
 
@@ -89,6 +91,10 @@ def model(program: str) -> str:
         p = run([RUBY_LEAN, "--json"], stdin=program, timeout=60)
     except subprocess.TimeoutExpired:
         return "?:timeout"
+    # A run stopped from outside says nothing; read as a failure it would make a
+    # counterexample out of a server shutting down.
+    if stopped_from_outside(p.returncode):
+        return "?:signal"
     if p.returncode == 3:
         return "U:" + (p.stderr or p.stdout).strip().splitlines()[-1]
     try:

@@ -19,6 +19,7 @@ import contextlib
 import json
 import os
 import re
+import signal
 import subprocess
 import tempfile
 import threading
@@ -142,9 +143,26 @@ def _with_file(text: str, fn):
         os.unlink(path)
 
 
+class Interrupted(Exception):
+    """A subprocess was stopped by a signal from outside: its result says nothing
+    about the program or the proof."""
+
+
+def stopped_from_outside(returncode: int) -> bool:
+    """Was a process ended by a signal it did not bring on itself? Running out of
+    CPU time (SIGXCPU, the limit `limited` sets) is the process's own doing."""
+    return returncode < 0 and -returncode != getattr(signal, "SIGXCPU", 24)
+
+
+def _verdict(p):
+    if stopped_from_outside(p.returncode):
+        raise Interrupted(f"{p.args[0]} was stopped by signal {-p.returncode}")
+    return p
+
+
 def lean_term(program: str) -> str:
     """The program as a Lean term, as `bin/ruby-lean --lean-term` prints it."""
-    p = _with_file(program, lambda path: run([RUBY_LEAN, "--lean-term", path]))
+    p = _verdict(_with_file(program, lambda path: run([RUBY_LEAN, "--lean-term", path])))
     if p.returncode != 0:
         raise ContractError(
             f"the model cannot state this program: {(p.stderr or p.stdout).strip()}"
@@ -153,7 +171,7 @@ def lean_term(program: str) -> str:
 
 
 def export_json(program: str) -> str:
-    p = run([RUBY, EXPORT_JSON], stdin=program)
+    p = _verdict(run([RUBY, EXPORT_JSON], stdin=program))
     if p.returncode != 0:
         raise ContractError(f"the desugarer declines this program: {p.stderr.strip()}")
     return p.stdout
@@ -501,7 +519,11 @@ def lean(file_text: str, timeout: int = 900) -> tuple[int, str]:
     try:
         with os.fdopen(fd, "w") as fh:
             fh.write(file_text)
-        with _lean_slots:
+        slots = _lean_slots
+        while not slots.acquire(timeout=0.5):
+            if cancelled():
+                raise Cancelled
+        try:
             p = subprocess.Popen(
                 limited(["lake", "env", "lean", path], timeout + 60),
                 cwd=BOOKS,
@@ -510,8 +532,14 @@ def lean(file_text: str, timeout: int = 900) -> tuple[int, str]:
                 text=True,
             )
             out = _wait(p, timeout)
+        finally:
+            slots.release()
         if out is None:
             return 124, f"Lean did not finish within {timeout} s"
+        if stopped_from_outside(p.returncode):
+            raise Interrupted(f"Lean was stopped by signal {-p.returncode}")
+        if p.returncode < 0:
+            return p.returncode, out + f"\nLean ran out of CPU time ({timeout + 60} s)"
         return p.returncode, out.replace(path, "Proof.lean")
     finally:
         os.unlink(path)

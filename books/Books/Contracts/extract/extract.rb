@@ -83,8 +83,11 @@ module ContractExtract
     end
   end
 
-  def self.extract(entry)
-    Linker.new.run(entry)
+  # With `root`, every file the program loads must lie under it, and paths in
+  # messages are relative to it: what a server that extracts uploaded programs
+  # needs, so that a program cannot make it read, or report on, other files.
+  def self.extract(entry, root: nil)
+    Linker.new(root: root).run(entry)
   end
 
   # Is `node` a receiverless call named `name` that carries a block?
@@ -215,7 +218,8 @@ module ContractExtract
 
   # Links the files and collects the contracts.
   class Linker
-    def initialize
+    def initialize(root: nil)
+      @root = root && File.realpath(root)
       @loaded = []
       @files = []
       @dropped = []
@@ -228,6 +232,8 @@ module ContractExtract
 
     def run(entry)
       path = File.realpath(entry)
+      raise Unsupported, "#{entry} is not under the program's root" unless inside_root?(path)
+
       definitions = link(path, entry: true)
       check_sentinels!
       contracts = @contracts.each_with_index.filter_map do |c, i|
@@ -296,12 +302,21 @@ module ContractExtract
 
       target = File.expand_path(args[0].unescaped, File.dirname(path))
       target += ".rb" unless target.end_with?(".rb")
+      unless inside_root?(target)
+        raise Unsupported, "#{rel(path)}:#{stmt.location.start_line}: require_relative of a file outside the " \
+                           "program's root"
+      end
       unless File.file?(target)
         raise Unsupported,
-              "#{rel(path)}:#{stmt.location.start_line}: require_relative cannot find #{target}"
+              "#{rel(path)}:#{stmt.location.start_line}: require_relative cannot find #{rel(target)}"
       end
 
       target = File.realpath(target)
+      unless inside_root?(target)
+        raise Unsupported, "#{rel(path)}:#{stmt.location.start_line}: require_relative of a file outside the " \
+                           "program's root"
+      end
+
       # CRuby loads a file once; a second require_relative (or a cycle) is a no-op.
       return nil if @loaded.include?(target)
 
@@ -641,8 +656,12 @@ module ContractExtract
       text.lines.length > 1 ? "#{line} …" : line
     end
 
+    def inside_root?(path)
+      @root.nil? || path == @root || path.start_with?("#{@root}/")
+    end
+
     def rel(path)
-      Pathname.new(path).relative_path_from(Pathname.pwd).to_s
+      Pathname.new(path).relative_path_from(@root ? Pathname.new(@root) : Pathname.pwd).to_s
     rescue ArgumentError
       path
     end

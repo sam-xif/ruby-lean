@@ -110,6 +110,26 @@ class TestExtract < Minitest::Test
     assert_match(/cannot find/, e.message)
   end
 
+  def test_a_root_confines_what_is_loaded
+    Dir.mktmpdir do |outside|
+      File.write(File.join(outside, "secret.rb"), "class S; end\n")
+      with_files("main.rb" => "require_relative \"#{File.join(outside, "secret")}\"\n",
+                 "ok.rb" => "require_relative \"lib/a\"\n", "lib/a.rb" => "class A; end\n") do |dir|
+        e = assert_raises(ContractExtract::Unsupported) do
+          ContractExtract.extract(File.join(dir, "main.rb"), root: dir)
+        end
+        assert_includes e.message, "outside the program's root"
+        refute_includes e.message, outside
+        r = ContractExtract.extract(File.join(dir, "ok.rb"), root: dir).to_h
+        assert_equal 2, r["files"].length
+        e = assert_raises(ContractExtract::Unsupported) do
+          ContractExtract.extract(File.join(outside, "secret.rb"), root: dir)
+        end
+        assert_includes e.message, "not under the program's root"
+      end
+    end
+  end
+
   def test_a_program_that_does_not_parse
     e = assert_raises(ContractExtract::Unsupported) { extract("main.rb" => "class\n") }
     assert_match(/does not parse/, e.message)
