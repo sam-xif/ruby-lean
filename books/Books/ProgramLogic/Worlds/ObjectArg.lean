@@ -131,4 +131,81 @@ theorem field_reader_spec {W : Assn} {r : Value} {meth f : String} {v : Value}
   rw [hcur, hself]
   simp [enter, Interp.stepFn, Interp.applyKont, Interp.withCtl, hk]
 
+/-! ## Forms a verification condition can be simplified with
+
+A proof about object arguments reads a parameter (`LocalsAt.getLocal_eq`), calls a
+field reader on it, and compares objects by their place (`slot_inj`). These are
+stated so that `simp` does each, which is what `logic_vc` relies on. -/
+
+@[simp] theorem slot_inj {m : Machine} {a b : Nat} : slot m a = slot m b ↔ a = b := by
+  simp [slot]
+
+/-- The value `L` gives `x`, or `nil`. -/
+def lookupL (L : List (String × Value)) (x : String) : Value :=
+  ((L.find? (·.1 == x)).map (·.2)).getD .nil
+
+theorem LocalsAt.getLocal_eq {m : Machine} {L : List (String × Value)} (h : LocalsAt L m)
+    {x : String} (hx : (L.map (·.1)).contains x = true) : m.getLocal x = lookupL L x := by
+  obtain ⟨p, hp⟩ : ∃ p, L.find? (·.1 == x) = some p := by
+    cases hf : L.find? (·.1 == x) with
+    | some p => exact ⟨p, rfl⟩
+    | none =>
+      rw [List.find?_eq_none] at hf
+      obtain ⟨y, hy, hyx⟩ := List.mem_map.1 (List.contains_iff_mem.1 hx)
+      exact absurd (by simpa using hyx) (hf y hy)
+  have hpx : p.1 = x := by simpa using List.find?_some hp
+  obtain ⟨y, v⟩ := p
+  simp only at hpx
+  subst hpx
+  rw [h.getLocal hp, lookupL, hp]
+  rfl
+
+@[simp] theorem lookupL_nil (x : String) : lookupL [] x = .nil := rfl
+
+@[simp] theorem lookupL_cons (y x : String) (v : Value) (L : List (String × Value)) :
+    lookupL ((y, v) :: L) x = if y = x then v else lookupL L x := by
+  by_cases h : y = x <;> simp [lookupL, List.find?_cons, h]
+
+/-- The value a table of objects and fields gives the object `r`, or `nil`. -/
+noncomputable def fieldAt : List (Value × Value) → Value → Value
+  | [], _ => .nil
+  | (k, v) :: t, r => open Classical in if r = k then v else fieldAt t r
+
+@[simp] theorem fieldAt_slot_self {m : Machine} {i : Nat} {v : Value} {t : List (Value × Value)} :
+    fieldAt ((slot m i, v) :: t) (slot m i) = v := by
+  simp [fieldAt]
+
+@[simp] theorem fieldAt_slot_ne {m : Machine} {i j : Nat} {v : Value} {t : List (Value × Value)}
+    (h : i ≠ j) : fieldAt ((slot m i, v) :: t) (slot m j) = fieldAt t (slot m j) := by
+  simp [fieldAt, Ne.symm h]
+
+theorem fieldAt_of_mem {t : List (Value × Value)} (hd : (t.map (·.1)).Nodup) {r v : Value}
+    (h : (r, v) ∈ t) : fieldAt t r = v := by
+  induction t with
+  | nil => simp at h
+  | cons kv t ih =>
+    obtain ⟨k, w⟩ := kv
+    simp only [List.map_cons, List.nodup_cons, List.mem_map] at hd
+    rcases List.mem_cons.1 h with h | h
+    · cases h; simp [fieldAt]
+    · have hr : r ≠ k := fun e => hd.1 ⟨(r, v), h, e⟩
+      simp [fieldAt, hr, ih hd.2 h]
+
+/-- **A field reader on any of several objects**: from one specification per
+    object, its `(object, field value)` in `t`. The precondition is that the
+    receiver is one of them, and the postcondition that the answer is its field,
+    both in forms `simp` decides for objects in their places. The ghost is the
+    caller's locals. -/
+theorem fields_reader_spec {W : Assn} {meth : String} (t : List (Value × Value))
+    (hd : (t.map (·.1)).Nodup)
+    (h : ∀ r v, (r, v) ∈ t → Spec W meth (List (String × Value))
+      (fun L s args m => s = r ∧ args = [] ∧ LocalsAt L m) (fun L _ _ w m => w = v ∧ LocalsAt L m)) :
+    Spec W meth (List (String × Value))
+      (fun L s args m => s ∈ t.map (·.1) ∧ args = [] ∧ LocalsAt L m)
+      (fun L s _ w m => w = fieldAt t s ∧ LocalsAt L m) := by
+  rintro L m site r args hk hc hw ⟨hr, hargs, hL⟩
+  obtain ⟨⟨r', v⟩, hmem, rfl⟩ := List.mem_map.1 hr
+  obtain ⟨w, m', hrun, hc', hs, hw', hv, hL'⟩ := h r' v hmem L m site r' args hk hc hw ⟨rfl, hargs, hL⟩
+  exact ⟨w, m', hrun, hc', hs, hw', by rw [hv, fieldAt_of_mem hd hmem], hL'⟩
+
 end Books.ProgramLogic

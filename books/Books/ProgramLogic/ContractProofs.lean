@@ -6,6 +6,7 @@ import Books.ProgramLogic.IntOps
 import Books.ProgramLogic.Worlds.HeapWorld
 import Books.ProgramLogic.Worlds.ArrayArg
 import Books.ProgramLogic.Worlds.ObjectArg
+import Books.ProgramLogic.Tactic.LogicVc
 import Books.ProgramLogic.Usage
 
 /-!
