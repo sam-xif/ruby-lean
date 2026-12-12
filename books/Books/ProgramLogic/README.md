@@ -112,16 +112,24 @@ The contract prover's typed headers import the logic
 ([`ContractProofs.lean`](ContractProofs.lean)) and open its namespace, so its agent
 can prove a contract this way (`Books/Contracts/README.md`). Two contracts in
 [`Books/Contracts/Proved/`](../Contracts/Proved/) are proved so:
-[`ListsAdd.lean`](../Contracts/Proved/ListsAdd.lean), with an array argument, and
+[`ListsAdd.lean`](../Contracts/Proved/ListsAdd.lean), with an array argument,
 [`ArithClamp.lean`](../Contracts/Proved/ArithClamp.lean), with Integer arguments
-only. The prover writes the facts about the program's machine `m₀` into the
+only, and [`PlaneDot.lean`](../Contracts/Proved/PlaneDot.lean), with two object
+arguments. The prover writes the facts about the program's machine `m₀` into the
 header (`Books/Contracts/prover/world.py`): one declaration, `world_dispatch`,
 holding the constant the call reads, the entry into the method, and each builtin
 the programs call, since the kernel rebuilds `m₀` once per declaration that needs
 it; then what the rules need from them, by lemmas proved once for any heap and
 only instantiated (`TopConst.of_grownHeap`, `MethodEntry.of_frame`,
 `IntBinop.of_grownHeap`, the array argument's specifications in
-[`Worlds/ArrayArg.lean`](Worlds/ArrayArg.lean)). A proof is then:
+[`Worlds/ArrayArg.lean`](Worlds/ArrayArg.lean)). Object arguments live in a
+larger world, `m₀`'s objects then the arguments
+([`Worlds/ObjectArg.lean`](Worlds/ObjectArg.lean)): a fact of the smaller world
+carries over (`IntBinop.mono`, `MethodEntry.mono`), and a field-reading method on
+an argument gets its specification from `field_reader_spec`. That specification
+carries the caller's locals as its ghost (`LocalsAt`), which is how a program
+reads its parameters again after a call; `holdsAt_of_triples_locals` gives each
+program `LocalsAt` of its parameters to start from. A proof is then:
 
 1. the method's `Spec`, from its body derived by `derive_triple`;
 2. the contract's three programs, each derived by `derive_triple`, and

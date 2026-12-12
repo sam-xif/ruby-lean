@@ -370,8 +370,22 @@ the precondition gives what the program needs. The way to prove a contract:
    `push_spec_of`, `reader_spec_of`, `self_arg_spec_of`). Do not make the kernel
    compare a closed term that mentions `m₀` (`m₀.heap.objs.size` with
    `slot m₀ 0`, say): use the lemmas stated with `slot` (`arrElems_slot`).
+
+   With object arguments, the header says in its docstring which fields each
+   has, and its world section also gives `argObjects` and `ObjWorld v₁ … vₙ`,
+   the world with the objects in it, as a function of the statement's field
+   values: take `ObjWorld` as your invariant, with `HeapWorld.objects` for the
+   bridge. A fact of `W` carries over by `objWorld_sub` (`IntBinop.mono`,
+   `TopConst.mono`, `MethodEntry.mono`). `reader_x` specifies a field reader
+   `x` on every object argument with it: its ghost is the argument's index in
+   the list the docstring gives and the caller's locals, which it keeps
+   (`LocalsAt`, read with `LocalsAt.getLocal`), since a caller reads its
+   parameters again after the call. The arguments' types, from `Typed`, are
+   facts about their fields: `ivarOf_grown` reads one.
 2. **The program's methods.** A method the call reaches gets a `Spec` from a
-   derivation of its body, by `spec_of_body` (`Books/ProgramLogic/Method.lean`).
+   derivation of its body, by `spec_of_body` (`Books/ProgramLogic/Method.lean`),
+   or `spec_of_body_self`, whose body also knows `self` and `LocalsAt` of its
+   parameters.
 3. **The contract's three programs.** For each: `simp only [pre, preProgram, body,
    List.drop]` (and the same for `call` and `post`) to expose the expression, put
    the facts in the context (`have := push_spec`), then `derive_triple` (`using
@@ -380,10 +394,11 @@ the precondition gives what the program needs. The way to prove a contract:
    its ghost, so its postcondition says they are unchanged; `getLocal_of_frames`
    then reads the caller's locals after the call.
 4. **The bridge.** `holdsAt_of_triples` (`Books/ProgramLogic/Contract.lean`) gives
-   `HoldsAt` from the three triples.
+   `HoldsAt` from the three triples; `holdsAt_of_triples_locals` gives each
+   program `LocalsAt` of its parameters too.
 
-Not covered yet: loops, blocks, Strings, objects other than the array arguments,
-calls without a receiver, and methods with parameters other than required
+Not covered yet: loops, blocks, Strings, writing an instance variable, methods of
+objects other than field readers, calls without a receiver, and methods with parameters other than required
 positional ones. For those, run the machine as above, or prove the `Spec` or
 world fact the logic needs by running and use it in a derivation. If you prove a
 general lemma that would make a good rule, say so in your last message.
@@ -395,6 +410,13 @@ The proof of `Lists.add`'s contract through the logic, accepted with the header
 
 ```lean
 {add_logic}
+```
+
+The proof of `Plane.dot(p, q)`, two `Point`s, `post {{ |p, q, r| r == (q.x * p.x) +
+(q.y * p.y) }}`:
+
+```lean
+{dot_logic}
 ```
 
 ## A worked loop proof (not in contract form)
@@ -425,6 +447,7 @@ def system_prompt() -> str:
         denotation=_read("books/Books/Contracts/Denotation.lean"),
         add=_read("books/Books/Contracts/prover/examples/add.proof"),
         add_logic=_read("books/Books/Contracts/prover/examples/add_logic.proof"),
+        dot_logic=_read("books/Books/Contracts/prover/examples/dot_logic.proof"),
         logic_index=logic.index(),
     )
 

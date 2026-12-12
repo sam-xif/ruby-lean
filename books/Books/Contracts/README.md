@@ -105,10 +105,11 @@ Each proved contract becomes `Proved/<Owner><Method>.lean`, which builds with
 this book. It checks with `#guard` that its `pre`, `post`, `setup` and `call`
 are the exact programs `bin/ruby-lean` exports for the Ruby source, and with
 `#guard_msgs` that its theorem uses only the standard axioms.
-[`Proved/`](Proved/) has nine: integers (`DistanceBetween`, and `ArithClamp`,
+[`Proved/`](Proved/) has ten: integers (`DistanceBetween`, and `ArithClamp`,
 through the program logic), a frame (`TallyDoubleAndLog`), Strings
 (`TextSurround`), objects (`GeometryDot`, `GeometryLengthSquared`, and
-`GeometryShift`, which changes its argument) and arrays (`ListsSize`, and
+`GeometryShift`, which changes its argument, and `PlaneDot`, typed by the type
+checker and proved through the program logic) and arrays (`ListsSize`, and
 `ListsAdd`, through the program logic).
 
 A frame is proved by comparing the heap before and after the call, which the
@@ -223,7 +224,26 @@ or result types. Its arguments must be Integers or `T::Array[Integer]`s; its
 result may have any type in [Types](#types). It must be a
 `def self.` method with no `modifies` block. A contract that meets the same
 conditions with only Integer arguments is stated this way too, so that the
-program logic can prove it; `--untyped` states it the older way instead. Not covered yet: an argument array
+program logic can prove it; `--untyped` states it the older way instead.
+
+So is one whose arguments are instances of the program's classes, typed by the
+type-soundness book's own checker ([`prover/types.py`](prover/types.py)). The
+extractor also writes the definitions with their sigs; the prover runs the
+checker's pipeline on them (`read_sigs.rb`, the desugarer's `export-json`,
+`emit_deriv.rb`) and then `validateD`, and reads from its certificate the fields
+it proved each class's typed `initialize` sets
+([`CheckedTypes.lean`](CheckedTypes.lean)). An object argument's type is then
+`.inst` with those fields, and the statement places a new object for it after the
+arrays: an ordinary instance of its class whose instance variables hold the
+statement's values (`instObj`). Two object arguments are therefore two objects,
+which is the statement the method's callers need only if aliasing cannot matter.
+So the prover keeps the typed statement only when the checker accepts the whole
+program, every field has an immediate type (Integer, Float, Symbol, `true`,
+`false`, `nil`), and nothing writes an instance variable outside an `initialize`.
+Otherwise the contract is stated the older way, with the reason as a warning.
+Arrays and objects in one statement are not combined yet.
+
+Not covered yet: an argument array
 at any other id, or one with a singleton class or instance variables; two
 arguments that are the same array; a machine other than "just after the
 definitions ran"; and anything that needs induction over the array, such as a
@@ -238,21 +258,26 @@ program's syntax and evaluates `m₀` only for a few facts, which the header sta
 ([`prover/world.py`](prover/world.py)): that no enumerator runs, the constant
 naming the method's owner, that calling the method enters its body, and what the
 builtins the programs call do (Integer operators, and Array methods on the first
-array argument). The prover picks them from the programs and checks each with the
+array argument). With object arguments it also states the world with them in it
+(`ObjWorld`), and a specification for each field-reading method (`def x = @x`)
+the programs call on them. The prover picks them from the programs and checks each with the
 kernel before writing it, leaving out any that fails, and writes them as one
 declaration, `world_dispatch`, since the kernel reduces `m₀` again in each
 declaration that needs it; the forms the rules take (`owner_const`,
 `method_entry`, `int_lt`, `push_spec`, …) are instances of lemmas proved for any
 heap. The proof is then derivations built by `derive_triple`, a specification for
 the method from its body, and `holdsAt_of_triples`, which gives `HoldsAt` from
-one triple per program. [`Proved/ListsAdd.lean`](Proved/ListsAdd.lean) and
-[`Proved/ArithClamp.lean`](Proved/ArithClamp.lean) are proved so; `ListsAdd`
+one triple per program. [`Proved/ListsAdd.lean`](Proved/ListsAdd.lean),
+[`Proved/ArithClamp.lean`](Proved/ArithClamp.lean) and
+[`Proved/PlaneDot.lean`](Proved/PlaneDot.lean) are proved so; `ListsAdd`
 checks in 4.3 s, against 10.1 s for the same contract proved by running
-([`prover/examples/add.proof`](prover/examples/add.proof)).
+([`prover/examples/add.proof`](prover/examples/add.proof)), and `PlaneDot` in
+4.3 s, against 33 s for `GeometryDot`, its contract proved by running.
 
 The agent is taught both ways and may mix them: a fact the logic needs can be
 proved by running, and what the logic does not cover yet (loops, blocks, Strings,
-objects other than the array arguments) is proved by running. Its prompt lists
+writing an instance variable, methods of objects other than field readers) is
+proved by running. Its prompt lists
 the logic's rules and the lemmas `derive_triple` applies, read from the logic's
 files ([`prover/logic.py`](prover/logic.py)), so a rule added there reaches the
 agent with no change to the prover. When a typed proof is accepted, the prover

@@ -159,8 +159,8 @@ argument's builtins (`push`, a reader such as `last`, `equal?`), described in
 ### 6. From triples to the contract statement
 
 Built: `Contract.lean` (`holdsAt_of_triples`), with the precondition and
-postcondition proved by the logic too, and two contracts proved through it
-(`Books/Contracts/Proved/ListsAdd.lean`, `ArithClamp.lean`).
+postcondition proved by the logic too, and three contracts proved through it
+(`Books/Contracts/Proved/ListsAdd.lean`, `ArithClamp.lean`, `PlaneDot.lean`).
 
 What milestone 3 measured, and what follows from it: the kernel reduces `m₀` again
 in every declaration that runs the machine on it. With `m₀` written out as a term
@@ -176,10 +176,21 @@ Two things keep it that way, and a world for another program has to follow them:
 The same grouping would speed up the kernel-stepping proofs too, independently of
 the logic: `bin/prove-contracts` could ask for one conjunction of step facts.
 
-A world's facts are still written per program: the constant, the method's entry
-(with the frame the model builds, `methodFrame`), and one dispatch per builtin.
-They are mechanical, so `bin/prove-contracts` should generate them from the
-contract, as it generates the statement.
+A world's facts are generated per program by `bin/prove-contracts`
+(`Books/Contracts/prover/world.py`): the constant, the method's entry, one
+dispatch per builtin, and for object arguments their world and a specification
+per field-reading method.
+
+### Object arguments and aliasing
+
+An object argument's type comes from the type checker (`.inst` with the fields
+its `initialize` is proved to set), and the statement makes each argument a new
+object. The prover uses that statement only when aliasing cannot matter: every
+field has an immediate type, and nothing writes an instance variable after
+`initialize`. A separation logic over the heap, as an extension of this logic,
+would lift both conditions: a precondition could say which arguments are
+distinct objects, and a triple could say which objects a method leaves alone,
+which is also the frame rule `spec_of_body` lacks.
 
 ### 7. How the rule set grows
 
