@@ -21,4 +21,10 @@ def IntBinop (W : Assn) (op : String) (f : Int → Int → Value) : Prop :=
     Interp.invoke m (.int x) site op [.int y] none [] =
       .next { m with ctl := .value (f x y) }
 
+theorem IntBinop.congr {W : Assn} {op : String} {f g : Int → Int → Value}
+    (hfg : ∀ x y, f x y = g x y) (h : IntBinop W op f) : IntBinop W op g := by
+  intro m site x y hw
+  rw [← hfg]
+  exact h m site x y hw
+
 end Books.ProgramLogic
