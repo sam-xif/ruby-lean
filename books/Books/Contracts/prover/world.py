@@ -261,30 +261,28 @@ def obj_entry(objs: list[Obj], o: Obj, meth: str, ivar: str) -> Fact:
 def reader_spec(objs: list[Obj], meth: str, cases: list[tuple[Obj, str, str]]) -> str:
     """`reader_meth`, from the entry facts at `cases` (object, ivar, reference)."""
     vals = " ".join(obj_vals(objs))
-    slots = ", ".join(str(o.slot) for o, _, _ in cases)
-    values = ", ".join(dict(o.fields)[iv] for o, iv, _ in cases)
-    arms = []
-    for i, (o, _, ref) in enumerate(cases):
-        arms.append(
-            f"""  | {i} =>
-    intro m site r args hk hc hw hp
-    exact field_reader_spec (HeapWorld.frameFree _)
-      (MethodEntry.of_objects (instMeth "{o.cls}" "{meth}") fun m site args extra hlen => by
-        match args, hlen with | [], _ => exact {ref} m site {vals} extra)
-      (fun m hw => by rw [slot, ivarOf_grown hw (by simp)]; rfl) L m site r args hk hc hw hp.2"""
-        )
-    arms.append(f"  | _ + {len(cases)} => intro _ _ _ _ _ _ _ h; exact absurd h.1 (by omega)")
-    arms_text = "\n".join(arms)
-    return f"""/-- `{meth}`, a field read, on any object argument that has it: the ghost is which
-    one (its index in `[{slots}]`), and the caller's locals, which the call keeps. -/
+    table = ", ".join(f"(slot m₀ {o.slot}, {dict(o.fields)[iv]})" for o, iv, _ in cases)
+    keys = ", ".join(f"slot m₀ {o.slot}" for o, _, _ in cases)
+    pats = " | ".join("⟨rfl, hv⟩" for _ in cases)
+    arms = "\n".join(
+        f"""    · subst v
+      exact field_reader_spec (HeapWorld.frameFree _)
+        (MethodEntry.of_objects (instMeth "{o.cls}" "{meth}") fun m site args extra hlen => by
+          match args, hlen with | [], _ => exact {ref} m site {vals} extra)
+        (fun m hw => by rw [slot, ivarOf_grown hw (by simp)]; rfl)"""
+        for o, _, ref in cases
+    )
+    return f"""/-- `{meth}`, a field read, on any object argument that has it: the receiver is
+    one of them, and the answer is its field (`fieldAt`). The ghost is the caller's
+    locals, which the call keeps. -/
 theorem reader_{ident(meth)} ({vals} : Value) :
-    Spec (ObjWorld {vals}) "{meth}" (Nat × List (String × Value))
-      (fun g r args m => g.1 < {len(cases)} ∧ r = slot m₀ ([{slots}].getD g.1 0) ∧ args = [] ∧
-        LocalsAt g.2 m)
-      (fun g _ _ w m => w = [{values}].getD g.1 .nil ∧ LocalsAt g.2 m) := by
-  rintro ⟨i, L⟩
-  match i with
-{arms_text}"""
+    Spec (ObjWorld {vals}) "{meth}" (List (String × Value))
+      (fun L s args m => s ∈ [{keys}] ∧ args = [] ∧ LocalsAt L m)
+      (fun L s _ w m => w = fieldAt [{table}] s ∧ LocalsAt L m) :=
+  fields_reader_spec [{table}] (by simp) fun r v h => by
+    simp only [List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at h
+    rcases h with {pats}
+{arms}"""
 
 
 def ident(name: str) -> str:

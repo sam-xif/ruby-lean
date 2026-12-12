@@ -164,9 +164,9 @@ def test_object_facts():
     assert '[instObj (classIdOf m₀ "Point") [("@y", p_y), ("@x", p_x)],' in text
     assert "abbrev ObjWorld (p_x p_y q_x q_y : Value) : Assn" in text
     assert "theorem reader_x (p_x p_y q_x q_y : Value) :" in text
-    assert "w = [p_x, q_x].getD g.1 .nil" in text
-    assert "r = slot m₀ ([0, 1].getD g.1 0)" in text
-    assert "  | _ + 2 => intro" in text
+    assert "w = fieldAt [(slot m₀ 0, p_x), (slot m₀ 1, q_x)] s" in text
+    assert "s ∈ [slot m₀ 0, slot m₀ 1]" in text
+    assert "fields_reader_spec [(slot m₀ 0, p_x), (slot m₀ 1, q_x)]" in text
     assert "reader_y" not in text
 
 

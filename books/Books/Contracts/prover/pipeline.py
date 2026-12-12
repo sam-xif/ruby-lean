@@ -25,7 +25,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 
-from . import falsify, lean
+from . import falsify, lean, skeleton
 
 # A contract's outcome.
 PROVED = "proved"
@@ -218,6 +218,26 @@ def _prove(contract, sentinels, sources, options, proofs, emit, cancel, client, 
             return _proved(h, text, outcome, tests, base, f"{what} checks")
         failed = (what, outcome.messages)
 
+    # The standard proof (skeleton.py), which needs no agent when the prover can
+    # write all of it; otherwise the agent starts from it.
+    standard = skeleton.generate(h) if h.typed else None
+    standard_messages = ""
+    if standard is not None:
+        emit("phase", {"phase": "checking", "what": "the standard proof"})
+        if standard.holes:
+            standard_messages = lean.explore(h, standard.text)
+            emit("check", {"what": "the standard proof", "ok": False,
+                           "messages": ("holes: " + "; ".join(standard.holes))[:3000]})  # fmt: skip
+        else:
+            outcome = lean.check(h, standard.text)
+            emit("check", {"what": "the standard proof", "ok": outcome.ok,
+                           "messages": outcome.messages[-3000:]})  # fmt: skip
+            if outcome.ok:
+                return _proved(h, standard.text, outcome, tests, base, "the standard proof checks")
+            standard_messages = outcome.messages
+        if not failed:
+            failed = ("the standard proof", standard_messages)
+
     if not options.agent:
         if failed:
             detail = f"{failed[0]} does not check:\n{failed[1][-3000:].strip()}"
@@ -232,7 +252,13 @@ def _prove(contract, sentinels, sources, options, proofs, emit, cancel, client, 
                           max_turns=options.max_turns,
                           log=lambda line: emit("log", {"line": line.strip()}))  # fmt: skip
     summary = falsify_summary(tests)
-    run = prover.run(agent.first_message(h, sources, summary, first_look(h)))
+    if standard is not None:
+        # The agent works on what the standard proof left; the surveys would only
+        # repeat what its goals show.
+        message = agent.first_message(h, sources, summary, standard=(standard, standard_messages))
+    else:
+        message = agent.first_message(h, sources, summary, first_look(h))
+    run = prover.run(message)
     transcript = agent.transcript_json(run.transcript)
     if run.proved:
         r = _proved(h, run.proof, run, tests, base, f"proved in {run.turns} turns")

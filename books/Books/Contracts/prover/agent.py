@@ -377,11 +377,13 @@ the precondition gives what the program needs. The way to prove a contract:
    values: take `ObjWorld` as your invariant, with `HeapWorld.objects` for the
    bridge. A fact of `W` carries over by `objWorld_sub` (`IntBinop.mono`,
    `TopConst.mono`, `MethodEntry.mono`). `reader_x` specifies a field reader
-   `x` on every object argument with it: its ghost is the argument's index in
-   the list the docstring gives and the caller's locals, which it keeps
-   (`LocalsAt`, read with `LocalsAt.getLocal`), since a caller reads its
-   parameters again after the call. The arguments' types, from `Typed`, are
-   facts about their fields: `ivarOf_grown` reads one.
+   `x` on every object argument with it: the receiver is one of them, the answer
+   is its field (`fieldAt`), and its ghost is the caller's locals, which it keeps
+   (`LocalsAt`). `logic_vc`, after `derive_triple`, does the routine part of a
+   verification condition: parameter reads, calls with such specifications,
+   operands, and an Integer identity at the end; it returns what it cannot close.
+   The arguments' types, from `Typed`, are facts about their fields:
+   `ivarOf_grown` reads one.
 2. **The program's methods.** A method the call reaches gets a `Spec` from a
    derivation of its body, by `spec_of_body` (`Books/ProgramLogic/Method.lean`),
    or `spec_of_body_self`, whose body also knows `self` and `LocalsAt` of its
@@ -413,7 +415,8 @@ The proof of `Lists.add`'s contract through the logic, accepted with the header
 ```
 
 The proof of `Plane.dot(p, q)`, two `Point`s, `post {{ |p, q, r| r == (q.x * p.x) +
-(q.y * p.y) }}`:
+(q.y * p.y) }}`, which the prover writes itself (`prover/skeleton.py`); when it cannot
+complete one, you are given its attempt to finish:
 
 ```lean
 {dot_logic}
@@ -452,10 +455,44 @@ def system_prompt() -> str:
     )
 
 
-def first_message(h: lean.Header, sources: dict[str, str], findings: str, explored: str) -> str:
+def first_message(h: lean.Header, sources: dict[str, str], findings: str, explored: str = "",
+                  standard=None) -> str:  # fmt: skip
+    """The task. With `standard`, a `skeleton.Skeleton` and Lean's messages on it, the
+    agent is asked to complete the prover's proof rather than write one."""
     c = h.contract
     hints = "\n".join(f"  line {i['line']}: invariant {{ {i['source']} }}" for i in c["invariants"])
     files = "\n\n".join(f"### {path}\n\n```ruby\n{text}\n```" for path, text in sources.items())
+    if standard is None:
+        tail = f"## First look\n\n{explored}\n"
+    else:
+        sk, messages = standard
+        holes = "\n".join(f"* {x}" for x in sk.holes) or "* (none: the prover wrote every part)"
+        tail = f"""## The prover's proof
+
+The prover wrote the standard proof through the program logic
+(`Books/Contracts/prover/skeleton.py`): every derivation, the method's
+specification and the assembly, with `logic_vc` doing the routine part of each
+verification condition. It does not check yet. Complete it: change only what is
+missing or what Lean rejects, keep the rest, and submit the whole proof with
+`check_proof`. What the prover could not write is `sorry`:
+
+{holes}
+
+```lean
+{sk.text}
+```
+
+What Lean says about it, after the header:
+
+```
+{messages[-6000:].strip() or "(nothing)"}
+```
+
+Each `logic_vc` leaves only what it could not close: for a branch (`if`), give the
+condition's cases; for a loop, an invariant. `result` is the method's answer as a
+function of the theorems' Integers, and `Pin` what the precondition program
+establishes, which the method may assume.
+"""
     return f"""Prove the contract of `{c["owner"]}{"." if c["kind"] == "singleton" else "#"}{c["method"]}`.
 
 ## The Ruby source
@@ -476,10 +513,7 @@ not trusted):
 {h.text}
 ```
 
-## First look
-
-{explored}
-"""
+{tail}"""
 
 
 @dataclass

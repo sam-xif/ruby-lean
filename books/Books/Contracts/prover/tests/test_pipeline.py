@@ -114,3 +114,55 @@ def test_labels():
     assert pipeline.label(CONTRACT) == "M.inc"
     assert pipeline.label({**CONTRACT, "kind": "instance"}) == "M#inc"
     assert pipeline.falsify_summary(None) == "(not tested)"
+
+
+TYPED = lean.Header("MInc", ["n"], ["1"], "HEADER", {**CONTRACT, "invariants": []}, typed=True)
+
+
+def test_the_standard_proof_needs_no_agent():
+    from prover import skeleton
+
+    def ok(h, p):
+        return lean.Outcome(p == "STANDARD", "", "AUDIT", ["back_call"])
+
+    with (
+        mock.patch.object(lean, "header", return_value=TYPED),
+        mock.patch.object(falsify, "falsify", return_value=CLEAN),
+        mock.patch.object(lean, "check", side_effect=ok),
+        mock.patch.object(skeleton, "generate", return_value=skeleton.Skeleton("STANDARD")),
+    ):
+        result = pipeline.prove_contract(CONTRACT, None, {}, pipeline.Options(agent=False))
+    assert result.status == pipeline.PROVED
+    assert result.detail == "the standard proof checks"
+    assert result.proof == "STANDARD"
+
+
+def test_a_standard_proof_with_holes_goes_to_the_agent_as_it_is():
+    from prover import agent, skeleton
+
+    sk = skeleton.Skeleton("def result : Value := sorry", ["`result`: the method's answer (x)"])
+    seen = {}
+
+    class FakeProver:
+        def __init__(self, *a, **kw):
+            pass
+
+        def run(self, message):
+            seen["message"] = message
+            return agent.Result(False, reason="gave up")
+
+    with (
+        mock.patch.object(lean, "header", return_value=TYPED),
+        mock.patch.object(falsify, "falsify", return_value=CLEAN),
+        mock.patch.object(skeleton, "generate", return_value=sk),
+        mock.patch.object(lean, "explore", return_value="error: declaration uses 'sorry'"),
+        mock.patch.object(agent, "Prover", FakeProver),
+        mock.patch.object(pipeline, "first_look", side_effect=AssertionError("no surveys")),
+    ):
+        result = pipeline.prove_contract(TYPED.contract, None, {}, pipeline.Options(agent=True))
+    assert result.status == pipeline.UNPROVED
+    m = seen["message"]
+    assert "## The prover's proof" in m
+    assert "* `result`: the method's answer (x)" in m
+    assert "def result : Value := sorry" in m
+    assert "declaration uses 'sorry'" in m
