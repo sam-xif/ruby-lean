@@ -1,0 +1,83 @@
+# `Books/ProgramLogic/` — a program logic for the model
+
+This book is a Hoare logic over the model's own `Expr`. A proof about a Ruby
+method follows the method's syntax, one rule per construct, and each rule is
+proved sound against the model's `stepFn` once, in general. A proof in the logic
+does not run the machine.
+
+The judgment is in [`Triple.lean`](Triple.lean):
+
+```lean
+def Triple (W P : Assn) (e : Expr) (Q : Post) : Prop :=
+  ∀ m, RootClean m → W (idle m) → P (idle m) →
+    ∃ v m', Finishes (resume m e) (.val v) m' ∧ RootClean m' ∧ W (idle m') ∧ Q v (idle m')
+```
+
+From any machine where `P` holds, evaluating `e` reaches a value `v`, and `Q`
+holds of `v` and the machine it leaves. This is total correctness.
+
+- **Where a run is observed.** `Finishes m a m'` says the run from `m` reaches
+  its first *answer point* (`answerPoint`, an empty continuation with a value or
+  a jump in flight) with answer `a`, at `m'`. A value reached from an empty
+  continuation finishes with `.done` whatever the frame stack holds (`done_inv`),
+  and `Finishes.returns` turns a value answer into `Books.Returns`.
+- **Escapes.** A triple promises a value. An expression that ends in `return`,
+  `break` or an exception has no triple. `Finishes` is answer-based, so posts for
+  escapes can be added without changing it.
+- **`RootClean`** (no Enumerator fiber is running or retained) holds at both ends
+  of every triple. It is the condition under which a run composes with the
+  continuation frames around it (`runA_pushK`).
+- **Assertions** are Lean predicates on machines, read with nothing in flight
+  (`idle`). So the rule for a literal is `P ⊢ Q v`.
+- **`W`** is the world invariant: what every rule may assume of the machine, such
+  as "`Integer#+` is the builtin". It is a parameter, so no rule depends on one
+  program. A rule that changes the machine asks, as a premise, that its change
+  keep `W`.
+
+## Rules and the registry
+
+A rule ([`Rule.lean`](Rule.lean)) is stated once, against the judgment as a
+parameter, and carries its soundness proof as a field:
+
+```lean
+structure Rule where
+  name : String
+  form : Judge → Prop
+  sem : form Triple
+```
+
+`Derivable R W P e Q` says the triple holds of every judgment closed under the
+rules in `R`. The real `Triple` is one of them, so `Derivable.sound` gives the
+triple. This is the type-soundness book's `Clink`
+([`Registry/Spec.lean`](../TypeSoundness/Registry/Spec.lean)), with a triple as
+the semantic reading.
+
+[`Registry.lean`](Registry.lean) lists every rule. Its build fails if a rule's
+soundness uses an axiom beyond Lean's three, or if two rules share a name.
+
+| File | Rules |
+|---|---|
+| [`Rules/Structural.lean`](Rules/Structural.lean) | `conseq`, `exists_pre`, `pure_pre` |
+| [`Rules/Literal.lean`](Rules/Literal.lean) | `int_lit`, `true_lit`, `false_lit`, `nil_lit`, `str_lit` |
+| [`Rules/Local.lean`](Rules/Local.lean) | `local_read`, `local_write` |
+| [`Rules/Seq.lean`](Rules/Seq.lean) | `seq_nil`, `seq_one`, `seq_cons` |
+| [`Rules/If.lean`](Rules/If.lean) | `if_else`, `if_then` |
+
+## The other files
+
+| File | What it says |
+|---|---|
+| [`Finishes.lean`](Finishes.lean) | Runs to an answer point: one step, and composition under extra continuation frames (`Finishes.pushK`), which every compound rule's proof uses |
+| [`Locals.lean`](Locals.lean) | Locals in assertions: reading and binding ignore what is in flight, and `FrameReady`, the frame shape under which a bound local reads back |
+| [`Examples/IfLocals.lean`](Examples/IfLocals.lean) | A body with an `if` over locals, derived from the registry alone |
+
+## Build
+
+```sh
+cd books && lake build ProgramLogic
+```
+
+The book imports the model, `Books/Lib/`, and lemmas from `Books/Metatheory/` and
+`Books/TypeSoundness/` (`Conformance/Core/` for runs to an answer point,
+`Denotation/Local.lean` for locals). [`PLAN.md`](PLAN.md) is the work still
+ahead.

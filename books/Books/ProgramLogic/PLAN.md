@@ -81,33 +81,13 @@ reading in place of `SemSafeA`.
 
 ### 1. The triple
 
-Start from this and change it if the soundness proofs push back:
-
-```lean
-namespace Books.ProgramLogic
-
-abbrev Assn := Machine → Prop
-abbrev Post := Value → Machine → Prop
-
-/-- Total correctness: from any machine `P` holds of, `e` terminates normally, and
-`Q` holds of its value and the machine it leaves. `W` is the world invariant every
-rule preserves (§3). -/
-def Triple (W : Assn) (P : Assn) (e : Expr) (Q : Post) : Prop :=
-  ∀ m, W m → P m → ∃ v m', Returns (resume m e) v m' ∧ W m' ∧ Q v m'
-```
-
-Points to settle in milestone 0:
-
-- **Check** that a value at `kont := []` finishes with `.done` even inside a method
-  frame (`stack` not empty). If it doesn't, `resume` is the wrong starting point,
-  and the triple should run until an answer point instead (`runA`, `answerPoint`).
-- **`return` in a method body is a jump**, not a value. Either the postcondition
-  takes an `Answer` (`Q : Answer → Machine → Prop`, with `.esc (.retJ v target)` meaning
-  "returned `v` to the frame `target`"), or the prototype declines bodies with an early `return`. Make
-  the triple answer-based if it's cheap. It also leaves room for rules about
-  exceptions later.
-- `run_pushK` needs `RootClean m` and `CatchFree K`. Put `RootClean` in `W`, so every
-  rule gets it and must keep it.
+Built: `Triple.lean`, described in `README.md`. A triple observes the run up to its
+first answer point (`runA`), promises a value there, and carries `RootClean` at both
+ends. Assertions read machines through `idle`. Escapes (`return`, `break`,
+exceptions) have no triple yet. When a method body with an early `return` is needed,
+give `Triple` an answer-based postcondition (`Q : Answer → Machine → Prop`, with
+`.esc (.retJ v target)` for "returned `v` to `target`"); `Finishes` is already
+answer-based.
 
 ### 2. Assertions
 
@@ -140,67 +120,19 @@ program.
 
 ### 4. Rules, the registry, and soundness
 
-Follow `Clink`:
+Built: `Rule.lean` and `Registry.lean`. `Derivable` is kept: a derivation over
+`registry` takes each rule with `Closed.rule`, which proves the membership itself,
+so derivations stay short (`Examples/IfLocals.lean`).
 
-```lean
-/-- The judgment, abstracted: anything with the shape of a triple. -/
-abbrev Judge := Assn → Assn → Expr → Post → Prop
+### 5. The rules still to add
 
-structure Rule where
-  name : String
-  /-- The rule, written once against a judgment parameter. -/
-  form : Judge → Prop
-  /-- Its soundness: the rule holds of the real triple. A field, so a rule cannot be
-      built without it. -/
-  sem : form Triple
+Structural and syntax-directed rules:
 
-def Closed (R : List Rule) (J : Judge) : Prop := ∀ r ∈ R, r.form J
-
-/-- Derivable from the rules in `R` only. -/
-def Derivable (R : List Rule) (W P : Assn) (e : Expr) (Q : Post) : Prop :=
-  ∀ J, Closed R J → J W P e Q
-
-theorem Derivable.sound {R W P e Q} (h : Derivable R W P e Q) : Triple W P e Q :=
-  h Triple (fun r _ => r.sem)
-```
-
-A rule's `form` has premises of two kinds: judgments (`J W P₁ e₁ Q₁`) and ordinary
-Lean propositions (entailments, `W` facts). For example, sequencing:
-
-```lean
-def seq2 : Rule where
-  name := "seq2"
-  form J := ∀ W P Q R e₁ e₂, J W P e₁ (fun _ => Q) → J W Q e₂ R → J W P (.seq [e₁, e₂]) R
-  sem := by …   -- the obligation: run_pushK with K = [.seqK [e₂]]
-```
-
-Decide in milestone 1 whether `Derivable` earns its place. Soundness doesn't need
-it: each `sem` is already a theorem about `Triple`, so a proof that applies the
-`sem` fields directly is sound whatever rules it uses. What `Derivable` adds is that
-a contract proof uses only registered rules. That keeps proofs inside the curated
-vocabulary, and it gives a syntactic object a tactic can build. The type-soundness
-book needed it because its checker is executable. Here the value is discipline and
-search. If building derivations is awkward (membership proofs `r ∈ R`; see how
-`Spec.lean` §4 writes derivations in one line), keep `Rule` and the registry, and
-let proofs use `r.sem` directly.
-
-### 5. The first rules (prototype scope)
-
-Structural rules:
-
-- consequence (strengthen `P`, weaken `Q`);
-- existential and pure-fact extraction from `P`;
 - a frame rule for assertions about objects `e` doesn't touch. Add this one late,
-  only when an example needs it.
-
-Syntax-directed rules:
-
-- literals: `int`, `str` (allocates), `tru`, `fls`, `nil`;
-- `var .lvar x` and `vasgn .lvar x e`;
-- `seq` (any length, by induction, or `seq2` plus a normalisation);
-- `if'`, with both branches under `P ∧ truthy` and `P ∧ ¬truthy`;
-- `while'`, with an invariant and a `Nat` measure. Use `Preserved.returns` for
-  soundness.
+  only when an example needs it;
+- `while'`, with an invariant and a `Nat` measure. Use `Preserved.returns`
+  (`Books/Contracts/Contract.lean`) for soundness, or prove the loop directly over
+  `Finishes` by induction on the measure.
 
 Builtin sends, each under a `W` hypothesis that the method is the builtin:
 
@@ -270,17 +202,14 @@ Do them in order, and commit each step as it lands.
 
 | # | Work | Done when |
 |---|---|---|
-| 0 | Spike. Settle §1's open points by reading `done_inv` and `run_pushK`, then prove the soundness of `seq2` alone, with `W := RootClean` | `seq2.sem` builds. If it can't be proved, stop and report which definition of `Triple` the proof needed |
-| 1 | `Triple`, `W`, `Rule`, `Derivable` (or not; see §4), the structural rules, literals, locals, `seq`, `if'` | A worked example in `ProgramLogic/Examples/` proves a triple for a straight-line body with an `if` over integer locals, using only registered rules |
 | 2 | Integer builtin rules, and `W` proved for one real world | Re-prove `Arith.clamp`'s body (`examples/arith`) with the logic |
 | 3 | `Spec`, `call`, `spec_of_body`, and the bridge to the contract statement | One existing contract from `Proved/` (`DistanceBetween` or `ListsAdd`) proved through the logic. Measure its check time against the existing proof and report both |
 | 4 | `while'` with invariant and measure | `Arith.sum_to` from `examples/arith`, which has no proof today, proved. Its loop body calls `invariant { … }` (from `runtime/contracts`), so the rule must step over that call, and could take the loop invariant from it |
 | 5 | Recursion | A recursive method's contract proved (add a small example program) |
 | 6 | Agent integration: `register_rule`, the rule index in the prompt, proposed rules, usage records | The agent proves one contract in the playground using the logic, and contributes at least one rule while doing so |
 
-Milestones 0–4 are the prototype, and 5 and 6 come after it. Report after
-milestone 0 and after milestone 3. Those are the points where the design either
-holds or needs to change.
+Milestones 2–4 complete the prototype, and 5 and 6 come after it. Report after
+milestone 3: that is where the design either holds or needs to change.
 
 ## Where things go
 
