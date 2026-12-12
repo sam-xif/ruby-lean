@@ -134,37 +134,52 @@ Structural and syntax-directed rules:
   (`Books/Contracts/Contract.lean`) for soundness, or prove the loop directly over
   `Finishes` by induction on the measure.
 
-Builtin sends, each under a `W` hypothesis that the method is the builtin
-(Integer operators are done: `Rules/IntOp.lean`):
+Built: `Spec`, the `call` rule, `spec_of_body`, `spec_of_step`, and the array
+argument's builtins (`push`, a reader such as `last`, `equal?`), described in
+`README.md`. What is still ahead:
 
-- `Array#push`, `Array#size`/`length`, `Array#[]`, `Array#==`. These are the
-  ones the existing array contracts use. `Denotation.lean`'s `array_eq_self`
-  shows what the `Builtins.run` gates cost.
-
-Calls to the program's own methods:
-
-- a **method specification**: `Spec owner meth (pre : List Value → Assn)
-  (post : List Value → Post)`, meaning every call with arguments satisfying `pre`
-  returns, and `post` holds;
-- `call` rule: given `W`'s lookup fact for `owner.meth`, argument sub-triples, and
-  a `Spec`, derive a triple for the `send`;
-- `spec_of_body`: a `Spec` follows from a triple for the method's body in the
-  callee frame (parameters bound to the arguments). This is the hardest soundness
-  proof, because it steps through dispatch generically
-  (`RubyCore/Interp/Send.lean`, `Dispatch.lean`). Limit it to required positional
-  parameters, no block, a constant or `self` receiver, and decline the rest;
+- more builtins on the array argument: `size`/`length`, `[]`, `==`. Each is one
+  more `*_spec_of` lemma in `Worlds/ArrayArg.lean` and one more conjunct of a
+  world's dispatch fact. `push` with a non-Integer argument takes another path in
+  the model (it defers to a prelude method), so its specification needs an
+  Integer;
+- a call with an implicit receiver (`foo(x)`, `.send none …`), and a method with
+  optional, rest, keyword or block parameters. `spec_of_body` covers required
+  positional parameters only;
+- a call does not carry the caller's facts across it unless the specification
+  says so through its ghost (the builtins' do, with the caller's frames).
+  `spec_of_body` cannot yet say the callee left the caller's frame alone, since a
+  triple says nothing about frames other than the current one. A method call
+  followed by a read of the caller's locals needs that: give the triple a
+  postcondition on the frames below the current one, or a frame rule;
 - **recursion** (after the prototype): `spec_of_body` with the specification
   assumed for calls whose measure is smaller. It's sound by strong induction on
   the measure. This is what makes recursive methods provable at all.
 
 ### 6. From triples to the contract statement
 
-Prove a bridge theorem: a `Spec` for `Owner.meth` whose `pre` is "typed and the
-precondition accepts" and whose `post` is "`denM ret` and the postcondition accepts"
-gives `HoldsAt` for every machine of the world (`Denotation.lean`). Preconditions
-and postconditions are themselves Ruby programs (`AcceptsAt`). Either prove them
-with the same logic, or keep evaluating them, since they are usually short. Pick
-whichever is simpler for the examples.
+Built: `Contract.lean` (`holdsAt_of_triples`), with the precondition and
+postcondition proved by the logic too, and `Examples/ListsAdd/`.
+
+What milestone 3 measured, and what follows from it: the kernel-stepping proof is
+slow because the kernel rebuilds `m₀` once per declaration that needs it, about
+1.5 s each, not because of the steps. The logic's proof needs `m₀` in one
+declaration (`world_dispatch`) and nowhere else, and takes about 3 s against 15 s.
+The derivations themselves are 0.15 s. Two things keep it that way, and a world
+for another program has to follow them:
+
+- every fact that needs the kernel to evaluate `m₀` goes in the one declaration;
+- every lemma over those facts is proved for a variable heap or machine and only
+  instantiated with `m₀`. A proof step that compares a closed term mentioning `m₀`
+  (`m₀.heap.objs.size` against `slot m₀ 0`, say) makes the kernel evaluate it.
+
+The same grouping would speed up the existing kernel-stepping proofs, independently
+of the logic: `bin/prove-contracts` could ask for one conjunction of step facts.
+
+A world's facts are still written per program: the constant, the method's entry
+(with the frame the model builds, `methodFrame`), and one dispatch per builtin.
+They are mechanical, so `bin/prove-contracts` should generate them from the
+contract, as it generates the statement.
 
 ### 7. How the rule set grows
 
@@ -202,23 +217,20 @@ Do them in order, and commit each step as it lands.
 
 | # | Work | Done when |
 |---|---|---|
-| 3 | `Spec`, `call`, `spec_of_body`, and the bridge to the contract statement. The bridge's world is the program's own (`finished` in `Books/Contracts/Denotation.lean`): prove its `IntBinop` facts as `Worlds/Booted.lean` does for the booted world, as a `HeapWorld` over that heap | One existing contract from `Proved/` (`DistanceBetween` or `ListsAdd`) proved through the logic. Measure its check time against the existing proof and report both |
 | 4 | `while'` with invariant and measure | `Arith.sum_to` from `examples/arith`, which has no proof today, proved. Its loop body calls `invariant { … }` (from `runtime/contracts`), so the rule must step over that call, and could take the loop invariant from it |
 | 5 | Recursion | A recursive method's contract proved (add a small example program) |
 | 6 | Agent integration: `register_rule`, the rule index in the prompt, proposed rules, usage records | The agent proves one contract in the playground using the logic, and contributes at least one rule while doing so |
 
-Milestones 3 and 4 complete the prototype, and 5 and 6 come after it. Report after
-milestone 3: that is where the design either holds or needs to change.
+Milestone 4 completes the prototype, and 5 and 6 come after it.
 
 ## Where things go
 
 - The logic is its own book, `books/Books/ProgramLogic/`, built by the
   `ProgramLogic` library in `books/lakefile.toml` (glob `Books.ProgramLogic.+`).
   It imports the model, `Books/Lib/` and the lemmas it needs from
-  `Books/Metatheory/` and `Books/TypeSoundness/Conformance/Core/`, and nothing from
-  `Books/Contracts/` except in `Bridge.lean`, which states the contract the logic
-  concludes. Files: `Triple.lean`, `Rule.lean`, `Rules/<Area>.lean`,
-  `Registry.lean`, `Bridge.lean`, `Examples/`. The lakefile entry is codeowned, so
+  `Books/Metatheory/` and `Books/TypeSoundness/`, and from `Books/Contracts/` only
+  the contract statement (`Contract.lean`, `Worlds/ArrayArg.lean`) and, in
+  `Examples/`, the contracts it proves. The lakefile entry is codeowned, so
   it goes to the owner in a pull request of its own.
 - Write a `ProgramLogic/README.md` that describes what exists, in the style of
   `TypeSoundness/README.md`. Remove this plan, or reduce it to what is still
