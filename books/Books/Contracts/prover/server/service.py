@@ -9,6 +9,7 @@ left unfinished when the server stopped is queued again when it starts.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import queue
@@ -19,7 +20,7 @@ import uuid
 from dataclasses import dataclass, fields
 
 from .. import pipeline
-from ..paths import BOOKS, EXTRACT, ROOT, RUBY
+from ..paths import BOOKS, CONTRACTS, EXTRACT, ROOT, RUBY
 from .store import BadRequest, Store, check_path
 
 MODES = ("check", "agent")
@@ -52,6 +53,24 @@ def _toolchain() -> str | None:
         return None
 
 
+# The files whose contents decide what the extractor makes of a program.
+EXTRACTOR_FILES = (
+    os.path.join(CONTRACTS, "extract", "extract.rb"),
+    os.path.join(CONTRACTS, "extract", "sig_types.rb"),
+    EXTRACT,
+    os.path.join(BOOKS, "Books", "TypeSoundness", "scripts", "read_sigs.rb"),
+)
+
+
+def extractor_version() -> str:
+    """A hash of the extractor's source, which a stored extraction must match."""
+    h = hashlib.sha256()
+    for path in EXTRACTOR_FILES:
+        with open(path, "rb") as fh:
+            h.update(fh.read())
+    return h.hexdigest()[:16]
+
+
 class Service:
     def __init__(self, config: Config, prove=pipeline.prove_contract, extract=None):
         self.config = config
@@ -64,6 +83,7 @@ class Service:
         self._threads: list[threading.Thread] = []
         self._stopping = False
         self.version = {"commit": _git_commit(), "toolchain": _toolchain()}
+        self.extractor = extractor_version()
 
     # ── lifecycle ─────────────────────────────────────────────────────────────
 
@@ -140,13 +160,17 @@ class Service:
         }
 
     def _extraction(self, sid: str, entry: str) -> dict:
+        """The extraction of `entry`, from the store if the extractor that made it
+        is the one running now: a snapshot is keyed by its files alone, and the
+        same files read by a changed extractor can give different contracts."""
         cached = self.store.extraction(sid, entry)
-        if cached is not None:
+        if cached is not None and cached.get("extractor") == self.extractor:
             return cached
         root = self.store.snapshot_dir(sid)
         result = self._extract(root, os.path.join(root, entry))
         if "error" not in result:
             result = _relative(result, root)
+        result["extractor"] = self.extractor
         self.store.put_extraction(sid, entry, result)
         return result
 

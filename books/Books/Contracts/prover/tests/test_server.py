@@ -172,6 +172,16 @@ def test_upload_and_list_contracts(server):
     assert [s["id"] for s in c._request("GET", "/v1/snapshots")] == [sid]
 
 
+def test_a_changed_extractor_reads_a_stored_snapshot_again(server, tmp_path):
+    c, service, _ = server(data=tmp_path / "data")
+    sid = c.upload(files())["snapshot_id"]
+    assert len(c.contracts(sid, "lib/main.rb")["contracts"]) == 3
+    stale = dict(service.store.extraction(sid, "lib/main.rb"), contracts=[], extractor="older")
+    service.store.put_extraction(sid, "lib/main.rb", stale)
+    assert len(c.contracts(sid, "lib/main.rb")["contracts"]) == 3
+    assert service.store.extraction(sid, "lib/main.rb")["extractor"] == service.extractor
+
+
 @pytest.mark.parametrize(
     ("body", "message"),
     [
