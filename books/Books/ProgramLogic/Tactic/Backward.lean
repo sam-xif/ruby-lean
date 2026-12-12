@@ -37,12 +37,12 @@ set_option autoImplicit false
 namespace Books.ProgramLogic
 open RubyCore
 
-/-- What a call needs of its receiver `v` and arguments `vs`: the receiver is the
-    one the specification is about, the arguments meet its precondition, and its
-    postcondition gives `Q`. -/
-def CallThen (r : Value) (pre : List Value → Assn) (post : List Value → Post) (Q : Post)
-    (v : Value) : List Value → Assn := fun vs m =>
-  v = r ∧ pre vs m ∧ ∀ w m', post vs w m' → Q w m'
+/-- What a call needs of its receiver `v` and arguments `vs`: a ghost for which they
+    meet the specification's precondition, and whose postcondition, with the
+    caller's stack current again, gives `Q`. -/
+def CallThen {G : Type} (pre : G → Value → List Value → Assn)
+    (post : G → Value → List Value → Post) (Q : Post) (v : Value) : List Value → Assn :=
+  fun vs m => ∃ g, pre g v vs m ∧ ∀ w m', m'.stack = m.stack → post g v vs w m' → Q w m'
 
 /-! ## Argument lists, one argument at a time -/
 
@@ -135,11 +135,12 @@ def OperandsThen (f : Int → Int → Value) (Q : Post) (v : Value) : Post := fu
   (hJ.rule const_top) W _ Q n v hn (fun _ h => h)
 
 @[triple_rule] theorem back_call {P : Assn} {A : Post} {Q : Post} {a : Expr} {meth : String}
-    {es : List Expr} {r : Value} {pre : List Value → Assn} {post : List Value → Post}
-    (hs : Spec W r meth pre post) (ha : J W P a A)
-    (hes : ∀ v, ArgsJ J W (A v) es (CallThen r pre post Q v)) :
+    {es : List Expr} {G : Type} {pre : G → Value → List Value → Assn}
+    {post : G → Value → List Value → Post}
+    (hs : Spec W meth G pre post) (ha : J W P a A)
+    (hes : ∀ v, ArgsJ J W (A v) es (CallThen pre post Q v)) :
     J W P (.send (some a) meth es none) Q :=
-  (hJ.rule call) W P A (CallThen r pre post Q) Q a meth es r pre post hs ha hes
+  (hJ.rule call) W P A (CallThen pre post Q) Q a meth es G pre post hs ha hes
     (fun _ _ _ h => h)
 
 end

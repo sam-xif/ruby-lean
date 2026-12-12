@@ -92,4 +92,14 @@ theorem getLocal_setLocal_ne (m : Machine) {x y : String} (v : Value) (hy : y â‰
     (m.setLocal x v).getLocal y = m.getLocal y :=
   Checker.Soundness.getLocal_setLocal_ne m x v hy
 
+/-- Two machines with the same frames and stack have the same locals: a call that
+    leaves both as they were keeps the caller's locals. -/
+theorem getLocal_of_frames {m m' : Machine} (hf : m'.frames = m.frames) (hs : m'.stack = m.stack)
+    (x : String) : m'.getLocal x = m.getLocal x :=
+  getLocal_congr hf hs x
+
+theorem frameReady_of_frames {m m' : Machine} (hf : m'.frames = m.frames)
+    (hs : m'.stack = m.stack) (h : FrameReady m) : FrameReady m' := by
+  unfold FrameReady; rw [hf, hs]; exact h
+
 end Books.ProgramLogic

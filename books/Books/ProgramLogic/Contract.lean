@@ -1,0 +1,82 @@
+import Books.ProgramLogic.Method
+import Books.ProgramLogic.Rules.Const
+import Books.Contracts.Denotation
+
+/-!
+# From triples to a contract
+
+A contract in the typed form (`Books/Contracts/Denotation.lean`) says, of a machine
+`m` and arguments `args`: if the arguments have their types and the precondition
+accepts, the call returns a value of the return type and the postcondition accepts.
+Each of the three programs runs from `bindIn`, a fresh top-level frame with its
+parameters bound. `holdsAt_of_triples` proves that statement from one triple per
+program, each from the frame `bindIn` makes (`Entered`, and `TopLevel` for the
+call):
+
+* the precondition's triple says what its accepting means: a truthy value implies
+  `Pin`. A run is deterministic (`returns_det`), so the run the statement assumes is
+  the one the triple describes;
+* the call's triple, given `Pin`, gives a result with `R`, which implies the
+  return type;
+* the postcondition's triple, given `R` of the result, returns a truthy value.
+
+The world `W` must not depend on the frames, since each program runs in a frame of
+its own.
+-/
+set_option autoImplicit false
+namespace Books.ProgramLogic
+open RubyCore Checker.Soundness Books.Contracts Books.Contracts.Denotation
+
+/-- A machine returns at most one value. -/
+theorem returns_det {m m₁ m₂ : Machine} {v w : Value} (h₁ : Returns m v m₁)
+    (h₂ : Returns m w m₂) : v = w := by
+  obtain ⟨f, hf⟩ := h₂
+  rcases h₁.run_eq f with h | ⟨_, h⟩ <;> rw [h] at hf <;> cases hf
+  rfl
+
+/-- `bindIn` starts its program as `resume` does. -/
+theorem bindIn_eq_resume (m : Machine) (names : List String) (args : List Value) (e : Expr) :
+    bindIn m names args e = resume (bindIn m names args e) e := rfl
+
+theorem frameOf_bindIn (m : Machine) (names : List String) (args : List Value) (e : Expr) :
+    frameOf (idle (bindIn m names args e)) =
+      { self := .ref Boot.mainId, defmod := Boot.objectId, kind := .toplevel,
+        cref := [Boot.objectId], locals := names.zip args } := by
+  simp [bindIn, idle, frameOf]
+
+theorem entered_bindIn (m : Machine) {names : List String} (args : List Value) (e : Expr)
+    (hn : names.Nodup) : Entered names args (idle (bindIn m names args e)) := by
+  refine entered_of_frame (rest := []) ⟨by simp [bindIn, idle], ?_⟩ hn ?_
+  · show (frameOf _).localAlias = none; rw [frameOf_bindIn]
+  · rw [frameOf_bindIn]; simp
+
+theorem topLevel_bindIn (m : Machine) (names : List String) (args : List Value) (e : Expr) :
+    TopLevel (idle (bindIn m names args e)) := by
+  simp [TopLevel, bindIn, idle, Machine.currentFrame]
+
+/-- **A contract, from triples for its three programs.** -/
+theorem holdsAt_of_triples {W : Assn} (hW : FrameFree W) {m : Machine} (hc : RootClean m)
+    (hw : W (idle m)) {args : List Value} {params : List Checker.Ty} {ret : Checker.Ty}
+    {call pre post : Expr} {preParams postParams : List String} (Pin : Prop)
+    (R : Value → Prop)
+    (hpren : preParams.Nodup) (hpostn : postParams.Nodup) (hargn : (argNames args.length).Nodup)
+    (hpre : Typed m params args →
+      Triple W (Entered preParams args) pre (fun v _ => v.truthy = true → Pin))
+    (hcall : Typed m params args → Pin →
+      Triple W (fun m => TopLevel m ∧ Entered (argNames args.length) args m) call
+        (fun v _ => R v))
+    (hret : ∀ m v, R v → denM ret m v)
+    (hpost : ∀ v, R v →
+      Triple W (Entered postParams (args ++ [v])) post (fun w _ => w.truthy = true)) :
+    HoldsAt m args params ret call preParams pre postParams post := by
+  rintro htyped ⟨v₀, m₀, hr₀, ht₀⟩
+  obtain ⟨v₁, m₁, f₁, -, -, -, hq₁⟩ := hpre htyped (bindIn m preParams args pre) hc
+    (hW _ _ _ hw) (entered_bindIn m args pre hpren)
+  have hpin : Pin := hq₁ (returns_det hr₀ f₁.returns ▸ ht₀)
+  obtain ⟨v, m', f, hc', -, hw', hR⟩ := hcall htyped hpin (bindIn m _ args call) hc
+    (hW _ _ _ hw) ⟨topLevel_bindIn m _ args call, entered_bindIn m args call hargn⟩
+  obtain ⟨w, m'', f', -, -, -, hq'⟩ := hpost v hR (bindIn m' postParams (args ++ [v]) post)
+    hc' (hW _ _ _ hw') (entered_bindIn m' _ post hpostn)
+  exact ⟨v, m', f.returns, hret _ _ hR, w, m'', f'.returns, hq'⟩
+
+end Books.ProgramLogic

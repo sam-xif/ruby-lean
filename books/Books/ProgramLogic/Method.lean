@@ -15,12 +15,9 @@ through its specification (`Spec.lean`).
   ready for locals, and each parameter is bound to its argument (`Binds`).
 * `FrameFree W`: the world does not depend on the frames, so pushing and popping
   one keeps it.
-* `spec_of_body`: a triple for the body, for every argument list `pre` allows,
-  is a specification of the method.
-
-The specification's pre- and postcondition are about the arguments and the result
-only (`pre : List Value → Prop`), not about the heap: a method that reads or
-changes objects needs a specification that says how, which this does not yet give.
+* `spec_of_body`: a triple for the body, from the parameters bound and `pre` to
+  `post`, for every ghost, is a specification of the method. `pre` and `post` may
+  read the heap but not the frames.
 -/
 set_option autoImplicit false
 namespace Books.ProgramLogic
@@ -92,32 +89,37 @@ theorem entered_of_frame {m : Machine} {ps : List String} {args : List Value}
     (hl : (frameOf m).locals = ps.zip args ++ rest) : Entered ps args m :=
   ⟨hr, binds_of_locals hr ps args [] rest hps (by simp) (by simpa using hl)⟩
 
-/-- **A method's specification, from its body.** If calling the method enters its body
-    with the parameters bound, and from every argument list `pre` allows the body
-    returns a value with `post`, then the method meets the specification `pre`, `post`. -/
-theorem spec_of_body {W : Assn} {recv : Value} {meth : String} {ps : List String}
-    {body : Expr} {pre : List Value → Prop} {post : List Value → Value → Prop}
-    (hW : FrameFree W) (hps : ps.Nodup) (hent : MethodEntry W recv meth ps body)
-    (hlen : ∀ args, pre args → args.length = ps.length)
-    (hbody : ∀ args, pre args → Triple W (Entered ps args) body (fun v _ => post args v)) :
-    Spec W recv meth (fun args _ => pre args) (fun args v _ => post args v) := by
-  intro m site args hk hc hw hpre
-  obtain ⟨fr, rest, hal, hloc, hinv⟩ := hent m site args hw (hlen _ hpre)
+/-- **A method's specification, from its body.** If calling the method on `r` enters
+    its body with the parameters bound, and for every ghost the body returns from
+    `pre` to `post`, then the method meets the specification `pre`, `post` on `r`.
+    `pre` and `post` must not depend on the frames (`FrameFree`), since the body
+    runs in a frame of its own: they are about the arguments, the result and the
+    heap. -/
+theorem spec_of_body {W : Assn} {r : Value} {meth : String} {ps : List String}
+    {body : Expr} {G : Type} {pre : G → List Value → Assn} {post : G → List Value → Post}
+    (hW : FrameFree W) (hpreF : ∀ g args, FrameFree (pre g args))
+    (hpostF : ∀ g args v, FrameFree (post g args v)) (hps : ps.Nodup)
+    (hent : MethodEntry W r meth ps body)
+    (hlen : ∀ g args m, pre g args m → args.length = ps.length)
+    (hbody : ∀ g args, Triple W (fun m => Entered ps args m ∧ pre g args m) body (post g args)) :
+    Spec W meth G (fun g v args m => v = r ∧ pre g args m) (fun g _ args => post g args) := by
+  rintro g m site _ args hk hc hw ⟨rfl, hpre⟩
+  obtain ⟨fr, rest, hal, hloc, hinv⟩ := hent m site args hw (hlen _ _ _ hpre)
   let m₁ : Machine := { m with frames := m.frames.push fr, stack := m.frames.size :: m.stack }
   have hw₁ : W (idle m₁) := hW _ _ _ hw
   have hfr : frameOf (idle m₁) = fr := by simp [m₁, idle, frameOf]
   have hready : FrameReady (idle m₁) := ⟨by simp [m₁, idle], by
     show (frameOf (idle m₁)).localAlias = none; rw [hfr]; exact hal⟩
   obtain ⟨v, m₂, f₂, hc₂, hs₂, hw₂, hq₂⟩ :=
-    hbody args hpre m₁ hc hw₁ (entered_of_frame hready hps (by rw [hfr]; exact hloc))
+    hbody g args m₁ hc hw₁
+      ⟨entered_of_frame hready hps (by rw [hfr]; exact hloc), hpreF _ _ _ _ _ hpre⟩
   have henter : enter m fr body = pushK [.frameK m.frames.size] (resume m₁ body) := by
     simp [enter, pushK, resume, m₁, hk]
   refine ⟨v, { m₂ with ctl := .value v, kont := [], stack := m.stack }, ⟨_, hinv, ?_⟩, hc₂, rfl,
-    ?_, hq₂⟩
-  · rw [henter]
-    refine Finishes.pushK _ (by intro k hk; simp only [List.mem_singleton] at hk; subst hk; rfl)
-      hc f₂ hc₂ (Finishes.step rfl ?_ (Finishes.here rfl))
-    simp [deliverA, Answer.ctl, Interp.stepFn, Interp.applyKont, hs₂, m₁, Interp.withCtl]
-  · exact hW _ m₂.frames m.stack hw₂
+    hW _ m₂.frames m.stack hw₂, hpostF _ _ _ _ m₂.frames m.stack hq₂⟩
+  rw [henter]
+  refine Finishes.pushK _ (by intro k hk; simp only [List.mem_singleton] at hk; subst hk; rfl)
+    hc f₂ hc₂ (Finishes.step rfl ?_ (Finishes.here rfl))
+  simp [deliverA, Answer.ctl, Interp.stepFn, Interp.applyKont, hs₂, m₁, Interp.withCtl]
 
 end Books.ProgramLogic
