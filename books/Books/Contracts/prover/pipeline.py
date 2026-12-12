@@ -1,0 +1,193 @@
+"""One contract, from its extracted form to a proof or a reason there is none.
+
+`prove_contract` is what `bin/prove-contracts` and the contract server both run.
+It
+
+  1. states the contract in Lean (`lean.header`),
+  2. runs it on sample inputs on the model (`falsify`), and stops at a
+     counterexample, or, with `cruby`, at a disagreement with CRuby,
+  3. checks each known proof it was given (a saved one, one sent by a client),
+  4. otherwise, if allowed, asks the agent,
+
+and reports each step to `emit(event, data)` as it happens. A run can be
+cancelled from another thread with the `cancel` event: Lean processes are killed
+and the agent stops before its next turn.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import threading
+import traceback
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field
+
+from . import falsify, lean
+
+# A contract's outcome.
+PROVED = "proved"
+FALSE = "false"
+MODEL_BUG = "model_bug"
+UNPROVED = "unproved"
+UNSTATABLE = "unstatable"
+CANCELLED = "cancelled"
+ERROR = "error"
+FINAL = {PROVED, FALSE, MODEL_BUG, UNPROVED, UNSTATABLE, CANCELLED, ERROR}
+
+Emit = Callable[[str, dict], None]
+
+
+@dataclass
+class Options:
+    samples: int = 40
+    test: bool = True
+    cruby: bool = False
+    agent: bool = True
+    model: str = "claude-opus-5-5"
+    effort: str = "high"
+    max_turns: int = 60
+
+
+@dataclass
+class Result:
+    status: str
+    detail: str = ""
+    name: str | None = None
+    statement_hash: str | None = None
+    lean_file: str | None = None
+    proof: str | None = None
+    audit: str | None = None
+    tests: dict | None = None
+    turns: int = 0
+    transcript: str | None = field(default=None, repr=False)
+
+    def to_json(self) -> dict:
+        out = asdict(self)
+        out.pop("transcript")
+        return out
+
+
+def label(contract: dict) -> str:
+    """`Owner.method` for a singleton method, `Owner#method` for an instance one."""
+    sep = "." if contract["kind"] == "singleton" else "#"
+    return f"{contract['owner']}{sep}{contract['method']}"
+
+
+def statement_hash(h: lean.Header) -> str:
+    """The theorem's identity: the header states it, programs included, so two
+    contracts with the same header are the same theorem."""
+    return hashlib.sha256(h.text.encode()).hexdigest()
+
+
+def first_look(h: lean.Header) -> str:
+    """Where each program first stops for the kernel: the agent's starting point."""
+    fn = f"fun {h.binder} => " if h.params else ""
+    code = (
+        f"#kernel_steps 20000 ({fn}start ({h.apply('pre')}))\n"
+        f"#kernel_steps 20000 ({fn}start ({h.apply('post')}))\n"
+        f"#kernel_steps 20000 ({fn}start ({h.apply('setup')}))\n"
+    )
+    out = lean.explore(h, code)
+    return f"```lean\n{code}```\n\nanswered:\n\n```\n{out[:6000]}\n```"
+
+
+def prove_contract(
+    contract: dict,
+    sentinels: list | None,
+    sources: dict[str, str],
+    options: Options,
+    proofs: list[tuple[str, str]] = (),
+    emit: Emit | None = None,
+    cancel: threading.Event | None = None,
+    client=None,
+) -> Result:
+    """Take `contract` (one entry of the extractor's output) as far as it goes.
+    `proofs` are (description, Lean text) pairs to check before the agent."""
+    emit = emit or (lambda _event, _data: None)
+    try:
+        with lean.cancellation(cancel):
+            result = _prove(contract, sentinels, sources, options, list(proofs), emit, cancel,
+                            client)  # fmt: skip
+    except lean.Cancelled:
+        result = Result(CANCELLED, "cancelled")
+    except Exception as e:  # any failure is this contract's outcome, not the caller's crash
+        logging.getLogger(__name__).exception("proving %s failed", label(contract))
+        result = Result(ERROR, f"{type(e).__name__}: {e}\n{traceback.format_exc()[-2000:]}")
+    emit("result", result.to_json())
+    return result
+
+
+def _prove(contract, sentinels, sources, options, proofs, emit, cancel, client) -> Result:
+    emit("phase", {"phase": "stating"})
+    try:
+        h = lean.header(contract, sentinels)
+    except lean.ContractError as e:
+        return Result(UNSTATABLE, f"cannot state it in Lean: {e}")
+    base = {"name": h.name, "statement_hash": statement_hash(h)}
+    for w in contract.get("warnings", []):
+        emit("log", {"line": f"warning: {w}"})
+
+    tests = None
+    if options.test:
+        emit("phase", {"phase": "testing"})
+        found = falsify.falsify(
+            contract,
+            sentinels,
+            limit=options.samples,
+            cruby=options.cruby,
+            stop=lambda: bool(cancel and cancel.is_set()),
+        )
+        if cancel and cancel.is_set():
+            raise lean.Cancelled
+        tests = found.to_json()
+        emit("tested", tests)
+        if found.counterexamples:
+            c = found.counterexamples[0]
+            return Result(FALSE, f"counterexample: arguments {c['args']}: the postcondition "
+                          f"program ends {c['post']}", tests=tests, **base)  # fmt: skip
+        if found.disagreements:
+            d = found.disagreements[0]
+            return Result(MODEL_BUG, f"the model and CRuby disagree on the {d['program']} program "
+                          f"for {d['args']}: CRuby {d['cruby']}, model {d['model']}",
+                          tests=tests, **base)  # fmt: skip
+
+    for what, text in proofs:
+        emit("phase", {"phase": "checking", "what": what})
+        outcome = lean.check(h, text)
+        emit("check", {"what": what, "ok": outcome.ok, "messages": outcome.messages[-3000:]})
+        if outcome.ok:
+            return _proved(h, text, outcome.audit, tests, base, f"{what} checks")
+
+    if not options.agent:
+        detail = "no proof given checks" if proofs else "no proof given, and the agent is off"
+        return Result(UNPROVED, detail, tests=tests, **base)
+
+    from . import agent  # imported here so stating and testing need no SDK
+
+    emit("phase", {"phase": "proving", "model": options.model, "effort": options.effort})
+    prover = agent.Prover(h, client=client, model=options.model, effort=options.effort,
+                          max_turns=options.max_turns,
+                          log=lambda line: emit("log", {"line": line.strip()}))  # fmt: skip
+    summary = falsify_summary(tests)
+    run = prover.run(agent.first_message(h, sources, summary, first_look(h)))
+    transcript = agent.transcript_json(run.transcript)
+    if run.proved:
+        r = _proved(h, run.proof, run.audit, tests, base, f"proved in {run.turns} turns")
+        r.turns, r.transcript = run.turns, transcript
+        return r
+    return Result(UNPROVED, f"not proved after {run.turns} turns: {run.reason[:1500]}",
+                  tests=tests, turns=run.turns, transcript=transcript, **base)  # fmt: skip
+
+
+def _proved(h, proof, audit, tests, base, detail) -> Result:
+    return Result(PROVED, detail, lean_file=lean.final_file(h, proof, audit), proof=proof,
+                  audit=audit, tests=tests, **base)  # fmt: skip
+
+
+def falsify_summary(tests: dict | None) -> str:
+    """The test results as the agent's first message gives them."""
+    if tests is None:
+        return "(not tested)"
+    return json.dumps(tests, indent=1)

@@ -1,4 +1,5 @@
 import Books.Lib.Invariant
+import Books.Contracts.Explore
 
 /-!
 # Method contracts: what it is for a Ruby method to meet a pre- and postcondition

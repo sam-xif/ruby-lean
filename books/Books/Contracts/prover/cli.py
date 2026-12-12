@@ -9,8 +9,8 @@ For each method with a `sig` and a `pre` or `post` block (see
 books/Books/Contracts/README.md) it
 
   1. states the contract in Lean (books/Books/Contracts/Contract.lean),
-  2. runs it on sample inputs under CRuby and the model, and stops at a
-     counterexample or a disagreement,
+  2. runs it on sample inputs on the model, and stops at a counterexample
+     (with --cruby, under CRuby as well, and stops at a disagreement),
   3. re-checks a proof saved by an earlier run, if there is one,
   4. otherwise asks Claude for a proof, checking each attempt with Lean,
 
@@ -32,7 +32,7 @@ import os
 import subprocess
 import sys
 
-from . import falsify, lean
+from . import lean, pipeline
 from .paths import EXTRACT, PROVED, RUBY
 
 PROOF_START = lean.SEPARATOR
@@ -80,85 +80,76 @@ def sources(result: dict) -> dict[str, str]:
 
 
 def first_look(h: lean.Header) -> str:
-    fn = f"fun {h.binder} => " if h.params else ""
-    code = (
-        f"#kernel_steps 20000 ({fn}start ({h.apply('pre')}))\n"
-        f"#kernel_steps 20000 ({fn}start ({h.apply('post')}))\n"
-        f"#kernel_steps 20000 ({fn}start ({h.apply('setup')}))\n"
-    )
-    out = lean.explore(h, code)
-    return f"```lean\n{code}```\n\nanswered:\n\n```\n{out[:6000]}\n```"
+    return pipeline.first_look(h)
 
 
 def report(line: str) -> None:
     print(line, flush=True)
 
 
-def prove_one(c: dict, args, srcs: dict[str, str]) -> str:
-    """The contract's status: proved, false, model-bug, unproved or unstatable."""
-    sentinels = args.sentinels
-    try:
-        h = lean.header(c, sentinels)
-    except lean.ContractError as e:
-        report(f"  cannot state it in Lean: {e}")
-        return "unstatable"
-    target = os.path.join(args.out, f"{h.name}.lean")
-    for w in c["warnings"]:
-        report(f"  warning: {w}")
-
-    if not args.no_test:
-        found = falsify.falsify(c, sentinels, limit=args.samples)
-        report("  " + found.summary().replace("\n", "\n  "))
-        if found.counterexamples:
-            report("  FALSE: the contract does not hold")
-            return "false"
-        if found.disagreements:
+def show(event: str, data: dict) -> None:
+    """A pipeline event, as a line of the command's output."""
+    if event == "log":
+        report(f"  {data['line']}")
+    elif event == "tested":
+        r = data
+        on = " and CRuby" if "cruby" in r["engines"] else ""
+        report(
+            f"  {r['tried']} inputs tried on the model{on}, {r['accepted']} accepted by the precondition"
+        )
+        for c in r["counterexamples"][:5]:
             report(
-                "  the model disagrees with CRuby on this program; that is a bug in the model, not a proof"
+                f"    counterexample: arguments {c['args']}: postcondition program ends {c['post']}"
             )
-            return "model-bug"
+        for u in r["unsupported"][:3]:
+            report(f"    the model does not support: {u}")
+    elif event == "phase" and data["phase"] == "checking":
+        report(f"  checking {data['what']}")
+    elif event == "phase" and data["phase"] == "proving":
+        report(f"  asking {data['model']} for a proof (effort {data['effort']})")
+    elif event == "check" and not data["ok"]:
+        report(f"  {data['what']} does not check:\n" + _indent(data["messages"]))
 
-    candidates = []
+
+def prove_one(c: dict, args, srcs: dict[str, str]) -> str:
+    """The contract's status (`pipeline.FINAL`)."""
+    proofs = []
     if args.proof:
         with open(args.proof) as fh:
-            candidates.append(("the given proof", fh.read()))
-    elif (old := saved_proof(target)) is not None:
-        candidates.append((f"the proof saved in {rel(target)}", old))
-    for what, proof in candidates:
-        report(f"  checking {what}")
-        outcome = lean.check(h, proof)
-        if outcome.ok:
-            return save(h, proof, outcome.audit, target)
-        report(f"  {what} no longer checks:\n" + _indent(outcome.messages[-3000:]))
-
-    if args.no_agent or args.proof:
-        return "unproved"
-
-    from . import agent  # imported here so stating and testing need no SDK
-
-    report(
-        f"  asking {args.model} for a proof (effort {args.effort}, at most {args.max_turns} turns)"
+            proofs.append(("the given proof", fh.read()))
+    options = pipeline.Options(
+        samples=args.samples,
+        test=not args.no_test,
+        cruby=args.cruby,
+        agent=not (args.no_agent or args.proof),
+        model=args.model,
+        effort=args.effort,
+        max_turns=args.max_turns,
     )
-    prover = agent.Prover(h, model=args.model, effort=args.effort, max_turns=args.max_turns,
-                          log=lambda m: report("  " + m))  # fmt: skip
-    found_text = found.summary() if not args.no_test else "(not tested)"
-    result = prover.run(agent.first_message(h, srcs, found_text, first_look(h)))
-    if args.transcripts:
+    try:
+        name = lean.header(c, args.sentinels).name
+    except lean.ContractError:
+        name = None
+    target = os.path.join(args.out, f"{name}.lean") if name else None
+    if not args.proof and target and (old := saved_proof(target)) is not None:
+        proofs.append((f"the proof saved in {rel(target)}", old))
+    result = pipeline.prove_contract(c, args.sentinels, srcs, options, proofs, emit=show)
+    if args.transcripts and result.transcript:
         os.makedirs(args.out, exist_ok=True)
-        with open(os.path.join(args.out, f"{h.name}.transcript.json"), "w") as fh:
-            fh.write(agent.transcript_json(result.transcript))
-    if result.proved:
-        return save(h, result.proof, result.audit, target)
-    report(f"  not proved after {result.turns} turns: {result.reason[:1500]}")
-    return "unproved"
-
-
-def save(h: lean.Header, proof: str, audit: str, target: str) -> str:
-    os.makedirs(os.path.dirname(target), exist_ok=True)
-    with open(target, "w") as fh:
-        fh.write(lean.final_file(h, proof, audit))
-    report(f"  PROVED: {rel(target)}")
-    return "proved"
+        with open(os.path.join(args.out, f"{result.name}.transcript.json"), "w") as fh:
+            fh.write(result.transcript)
+    if result.status == pipeline.PROVED:
+        os.makedirs(args.out, exist_ok=True)
+        with open(target, "w") as fh:
+            fh.write(result.lean_file)
+        report(f"  PROVED: {rel(target)}")
+    elif result.status == pipeline.FALSE:
+        report(f"  FALSE: {result.detail}")
+    elif result.status == pipeline.MODEL_BUG:
+        report(f"  {result.detail}; that is a bug in the model, not a proof")
+    else:
+        report(f"  {result.status}: {result.detail[:1500]}")
+    return result.status
 
 
 def _indent(text: str) -> str:
@@ -180,8 +171,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--no-agent", action="store_true", help="state, test and re-check saved proofs only"
     )
+    ap.add_argument("--no-test", action="store_true", help="skip the sample runs on the model")
     ap.add_argument(
-        "--no-test", action="store_true", help="skip the sample runs under CRuby and the model"
+        "--cruby",
+        action="store_true",
+        help="also run the samples under CRuby, and stop if it disagrees with the model "
+        "(this runs the program: use it on code you trust)",
     )
     ap.add_argument(
         "--samples", type=int, default=40, help="sample inputs per contract (default 40)"

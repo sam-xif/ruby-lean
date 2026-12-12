@@ -15,11 +15,13 @@ in the proof can stand in for either.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
 import subprocess
 import tempfile
+import threading
 from dataclasses import dataclass, field
 
 from .paths import BOOKS, EXPORT_JSON, RUBY, RUBY_LEAN
@@ -44,6 +46,30 @@ FORBIDDEN = [
     "elab ",
     "macro ",
     "syntax ",
+]
+
+# Text that could run code while Lean elaborates the file: `#eval` of an `IO`
+# action runs it, and the rest define or run elaborators, tactics or simprocs,
+# which can do anything a program can. A proof only has to compute and prove, so
+# none of it is needed, and refusing it means a proof sent by someone else, or
+# written by the agent after reading a hostile comment, cannot run programs on
+# the machine that checks it. `#contract_trace` (`Books/Contracts/Explore.lean`)
+# replaces `#eval Books.trace`.
+CODE_EXECUTION = [
+    "#eval",
+    "run_cmd",
+    "run_elab",
+    "run_meta",
+    "run_tac",
+    "by_elab",
+    "initialize",
+    "builtin_initialize",
+    "simproc",
+    "dsimproc",
+    "elab_rules",
+    "macro_rules",
+    "Lean",
+    "IO",
 ]
 
 LEAN_KEYWORDS = {
@@ -413,6 +439,10 @@ def forbidden(proof: str) -> list[str]:
         w
         for w in FORBIDDEN
         if re.search(rf"(?<![A-Za-z0-9_.]){re.escape(w)}(?![A-Za-z0-9_'])", proof)
+    ] + [
+        w
+        for w in CODE_EXECUTION
+        if re.search(rf"(?<![A-Za-z0-9_]){re.escape(w)}(?![A-Za-z0-9_'])", proof)
     ]
 
 
@@ -423,20 +453,86 @@ class Outcome:
     audit: str | None = None
 
 
+class Cancelled(Exception):
+    """The work this thread was doing was cancelled."""
+
+
+_local = threading.local()
+
+# Lean runs at most this many at once in this process, whatever asks for them.
+_lean_slots = threading.BoundedSemaphore(int(os.environ.get("CONTRACTS_LEAN_JOBS", "2")))
+
+
+def set_lean_slots(n: int) -> None:
+    global _lean_slots
+    _lean_slots = threading.BoundedSemaphore(max(1, n))
+
+
+@contextlib.contextmanager
+def cancellation(event: threading.Event | None):
+    """Lean runs on this thread stop, and raise `Cancelled`, once `event` is set."""
+    old = getattr(_local, "cancel", None)
+    _local.cancel = event
+    try:
+        yield
+    finally:
+        _local.cancel = old
+
+
+def cancelled() -> bool:
+    event = getattr(_local, "cancel", None)
+    return bool(event and event.is_set())
+
+
+def limited(cmd: list[str], cpu_seconds: int) -> list[str]:
+    """`cmd`, run by a shell that first limits its CPU time."""
+    if os.name != "posix":
+        return cmd
+    return ["/bin/sh", "-c", 'ulimit -t "$0" && exec "$@"', str(cpu_seconds), *cmd]
+
+
 def lean(file_text: str, timeout: int = 900) -> tuple[int, str]:
-    """Elaborate a Lean file with the books package on the path."""
+    """Elaborate a Lean file with the books package on the path. The run is
+    limited in wall-clock and CPU time, waits for a free Lean slot, and stops when
+    this thread's work is cancelled."""
+    if cancelled():
+        raise Cancelled
     fd, path = tempfile.mkstemp(suffix=".lean", dir=None)
     try:
         with os.fdopen(fd, "w") as fh:
             fh.write(file_text)
-        try:
-            p = run(["lake", "env", "lean", path], cwd=BOOKS, timeout=timeout)
-        except subprocess.TimeoutExpired:
+        with _lean_slots:
+            p = subprocess.Popen(
+                limited(["lake", "env", "lean", path], timeout + 60),
+                cwd=BOOKS,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
+            out = _wait(p, timeout)
+        if out is None:
             return 124, f"Lean did not finish within {timeout} s"
-        out = (p.stdout + p.stderr).replace(path, "Proof.lean")
-        return p.returncode, out
+        return p.returncode, out.replace(path, "Proof.lean")
     finally:
         os.unlink(path)
+
+
+def _wait(p: subprocess.Popen, timeout: int) -> str | None:
+    """`p`'s output once it exits; None if it ran out of time. Kills it, and
+    raises `Cancelled`, if this thread's work is cancelled meanwhile."""
+    waited = 0.0
+    while True:
+        try:
+            out, _ = p.communicate(timeout=0.5)
+            return out
+        except subprocess.TimeoutExpired:
+            waited += 0.5
+            if cancelled() or waited >= timeout:
+                p.kill()
+                p.communicate()
+                if cancelled():
+                    raise Cancelled from None
+                return None
 
 
 def axiom_line(h: Header, output: str) -> str | None:

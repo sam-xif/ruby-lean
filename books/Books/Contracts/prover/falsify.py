@@ -1,9 +1,14 @@
 """Look for a counterexample before trying to prove anything.
 
-Each input is run through the two programs a contract is about, under CRuby and
-under the model. An input the precondition accepts and the postcondition does not
-is a counterexample, and no proof is attempted. An input on which CRuby and the
-model disagree is a bug in the model (AGENTS.md rule 3), and is reported as one.
+Each input is run through the precondition and postcondition programs on the
+model (`bin/ruby-lean`), the semantics the theorem is about. An input the
+precondition accepts and the postcondition does not is a counterexample to the
+theorem, and no proof is attempted. The model is an interpreter with no real
+input or output, so this runs no uploaded code natively.
+
+With `cruby=True` each program also runs under CRuby, and an input on which the
+two disagree is a bug in the model (AGENTS.md rule 3), reported as one. That runs
+the program for real, so it is for code you trust: your own, on your machine.
 """
 
 from __future__ import annotations
@@ -104,9 +109,25 @@ class Report:
     counterexamples: list[dict] = field(default_factory=list)
     disagreements: list[dict] = field(default_factory=list)
     unsupported: list[str] = field(default_factory=list)
+    inconclusive: int = 0
+    cruby: bool = False
+
+    def to_json(self) -> dict:
+        return {
+            "tried": self.tried,
+            "accepted": self.accepted,
+            "inconclusive": self.inconclusive,
+            "counterexamples": self.counterexamples[:20],
+            "disagreements": self.disagreements[:20],
+            "unsupported": sorted(set(self.unsupported))[:20],
+            "engines": ["model", "cruby"] if self.cruby else ["model"],
+        }
 
     def summary(self) -> str:
-        lines = [f"{self.tried} inputs tried, {self.accepted} accepted by the precondition"]
+        on = "the model and CRuby" if self.cruby else "the model"
+        lines = [f"{self.tried} inputs tried on {on}, {self.accepted} accepted by the precondition"]
+        if self.inconclusive:
+            lines.append(f"  {self.inconclusive} ran out of time")
         for c in self.counterexamples[:5]:
             lines.append(
                 f"  counterexample: arguments {c['args']}: postcondition program ends {c['post']}"
@@ -122,35 +143,52 @@ class Report:
 
 
 def falsify(
-    contract: dict, sentinels: list | None = None, limit: int = 40, jobs: int = 8
+    contract: dict,
+    sentinels: list | None = None,
+    limit: int = 40,
+    jobs: int = 8,
+    cruby: bool = False,
+    stop=None,
 ) -> Report:
+    """Run the contract on up to `limit` inputs. `stop()`, if given, is asked
+    before each input, and ends the search early when it answers true."""
     leaves = leaves_of(contract, sentinels)
     sentinels = [leaf["sentinel"] for leaf in leaves]
     cases = inputs([leaf["type"] for leaf in leaves], limit)
+    engines = (globals()["cruby"],) if cruby else ()
 
     def one(args):
+        if stop and stop():
+            return None
         out = {"args": list(args)}
         for kind in ("pre", "post"):
             prog = instantiate(contract[f"{kind}_program"], sentinels, args)
-            out[kind] = (cruby(prog), model(prog))
+            out[kind] = (model(prog), *(e(prog) for e in engines))
         return out
 
-    report = Report()
+    report = Report(cruby=cruby)
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         for r in pool.map(one, cases):
+            if r is None:
+                continue
             report.tried += 1
+            pre, post = r["pre"][0], r["post"][0]
+            if pre.startswith("?") or (pre == "T" and post.startswith("?")):
+                report.inconclusive += 1
             for kind in ("pre", "post"):
-                c, m = r[kind]
-                if c.startswith("?") or m.startswith("?"):
-                    continue
+                m = r[kind][0]
                 if m.startswith("U:"):
                     report.unsupported.append(m[2:])
-                elif c != m and not (c.startswith("E:") and m.startswith("E:")):
-                    report.disagreements.append(
-                        {"args": r["args"], "program": kind, "cruby": c, "model": m}
-                    )
-            if r["pre"][0] == "T" and not r["post"][0].startswith("?"):
+                elif cruby:
+                    c = r[kind][1]
+                    if c.startswith("?") or m.startswith("?"):
+                        continue
+                    if c != m and not (c.startswith("E:") and m.startswith("E:")):
+                        report.disagreements.append(
+                            {"args": r["args"], "program": kind, "cruby": c, "model": m}
+                        )
+            if pre == "T" and not post.startswith("?"):
                 report.accepted += 1
-                if r["post"][0] != "T":
-                    report.counterexamples.append({"args": r["args"], "post": r["post"][0]})
+                if post != "T" and not post.startswith("U:"):
+                    report.counterexamples.append({"args": r["args"], "post": post})
     return report

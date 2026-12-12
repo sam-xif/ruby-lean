@@ -39,7 +39,7 @@ TOOLS = [
             "Elaborate Lean commands after the contract's header (inside its namespace, with "
             "`pre`, `post` and `Statement` in scope) and return Lean's messages. Use it to look "
             "around (`#kernel_steps 3000 (fun (x : Int) => start (post x))`, "
-            "`#kernel_whnf …`, `#eval Books.trace 300 (start (post 3))`) and to try lemmas. "
+            "`#kernel_whnf …`, `#contract_trace 300 (start (post 3))`) and to try lemmas. "
             "Each call re-elaborates the header, so put several commands in one call. "
             "Nothing from one call is kept for the next."
         ),
@@ -147,7 +147,9 @@ and `#print axioms`, and accepts the proof only if Lean elaborates the file with
 no error and the axioms are among `propext`, `Classical.choice`, `Quot.sound`.
 The proof may not contain `sorry`, `admit`, `axiom`, `native_decide`,
 `implemented_by`, `extern`, `unsafe`, `#exit`, `debug.skipKernelTC`, or define
-syntax, macros or elaborators. You may define your own lemmas and definitions,
+syntax, macros or elaborators; neither it nor `run_lean` code may mention `#eval`,
+`run_tac` and the like, `IO`, or the `Lean` namespace, since those can run
+programs. To watch a concrete run, use `#contract_trace k m`. You may define your own lemmas and definitions,
 but do not reuse the header's names (`pre`, `post`, `Statement`,
 `holds_of_statement`) or `contract_holds`.
 
@@ -215,7 +217,7 @@ on a value it cannot decide (`a > b` for variables `a`, `b`).
   7. A loop: the inductive-invariant method. Choose the loop head as a cut
      point, write the machine there as a function of the loop variables (see
      `loopHead` in `Books/FastPower/Fast/Proof.lean`: the frame that holds the
-     method's locals is updated with `set!`; `#eval Books.trace 400 (start (post 3))`
+     method's locals is updated with `set!`; `#contract_trace 400 (start (post 3))`
      shows frame numbers and locals on a concrete run), prove one segment per
      path between cut points, and conclude with `Preserved.returns` /
      `Accepts.of_preserved` from `Contract.lean`, whose measure only has to
@@ -451,6 +453,8 @@ class Prover:
         messages: list = [{"role": "user", "content": opening}]
         nudged = 0
         for turn in range(1, self.max_turns + 1):
+            if lean.cancelled():
+                raise lean.Cancelled
             started = time.time()
             try:
                 msg = self.request(messages)

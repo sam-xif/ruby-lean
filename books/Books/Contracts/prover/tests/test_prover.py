@@ -240,16 +240,87 @@ def test_explore(h):
     assert "end Books.Contracts.Proved.ArithSumTo" in run.call_args[0][0]
 
 
+class FakePopen:
+    """A Lean process that finishes after `ticks` half-second waits (never, if None)."""
+
+    def __init__(self, ticks, out="x", returncode=0):
+        self.ticks, self.out, self.returncode, self.killed = ticks, out, returncode, False
+        self.cmd = None
+
+    def __call__(self, cmd, **kw):
+        self.cmd = cmd
+        return self
+
+    def communicate(self, timeout=None):
+        if self.killed or (self.ticks is not None and self.ticks <= 0):
+            return self.out, None
+        if self.ticks is not None:
+            self.ticks -= 1
+        raise subprocess.TimeoutExpired("lean", timeout)
+
+    def kill(self):
+        self.killed = True
+
+
 def test_lean_runs_in_the_books_package():
-    with mock.patch.object(
-        lean, "run", return_value=NS(returncode=0, stdout="x", stderr="")
-    ) as run:
+    fake = FakePopen(1)
+    with mock.patch.object(lean.subprocess, "Popen", fake):
         assert lean.lean("text") == (0, "x")
-    cmd = run.call_args[0][0]
-    assert cmd[:3] == ["lake", "env", "lean"]
-    assert not os.path.exists(cmd[3])
-    with mock.patch.object(lean, "run", side_effect=subprocess.TimeoutExpired("x", 1)):
+    assert fake.cmd[:3] == ["/bin/sh", "-c", 'ulimit -t "$0" && exec "$@"']
+    assert fake.cmd[3] == "960"
+    assert fake.cmd[4:7] == ["lake", "env", "lean"]
+    assert not os.path.exists(fake.cmd[7])
+    slow = FakePopen(None)
+    with mock.patch.object(lean.subprocess, "Popen", slow):
         assert lean.lean("text", timeout=1)[0] == 124
+    assert slow.killed
+
+
+def test_lean_runs_stop_when_cancelled():
+    import threading
+
+    event = threading.Event()
+    event.set()
+    with lean.cancellation(event), pytest.raises(lean.Cancelled):
+        lean.lean("text")
+    stuck = FakePopen(None)
+    event = threading.Event()
+
+    def communicate(timeout=None, real=stuck.communicate):
+        event.set()
+        return real(timeout)
+
+    stuck.communicate = communicate
+    with (
+        mock.patch.object(lean.subprocess, "Popen", stuck),
+        lean.cancellation(event),
+        pytest.raises(lean.Cancelled),
+    ):
+        lean.lean("text")
+    assert stuck.killed
+    assert not lean.cancelled()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "#eval Books.trace 3 m",
+        "run_tac do pure ()",
+        "open Lean in theorem t : True := trivial",
+        "def f : IO Unit := pure ()",
+        "theorem t : True := by_elab pure ()",
+        "initialize foo : Nat ← pure 1",
+        "simproc s (x) := fun _ => pure .continue",
+        "_root_.Lean.Meta.foo",
+    ],
+)
+def test_code_execution_is_refused(text):
+    assert lean.forbidden(text)
+
+
+def test_ordinary_proofs_are_not_refused():
+    text = "theorem proof : Statement := fun a _ => ⟨post_ok a, frame a⟩ -- Leanness, IOU"
+    assert lean.forbidden(text) == []
 
 
 # ── testing before proving ───────────────────────────────────────────────────
@@ -280,12 +351,12 @@ def test_string_inputs():
     assert (r.tried, r.accepted) == (4, 4)
 
 
-def run_with(cruby, model):
+def run_with(cruby_engine, model_engine, cruby=False):
     with (
-        mock.patch.object(falsify, "cruby", side_effect=cruby),
-        mock.patch.object(falsify, "model", side_effect=model),
+        mock.patch.object(falsify, "cruby", side_effect=cruby_engine),
+        mock.patch.object(falsify, "model", side_effect=model_engine),
     ):
-        return falsify.falsify(contract(), S, limit=5, jobs=1)
+        return falsify.falsify(contract(), S, limit=5, jobs=1, cruby=cruby)
 
 
 def accepts_pre(program):
@@ -298,8 +369,20 @@ def test_counterexample():
     assert "counterexample: arguments [0]" in r.summary()
 
 
+def test_the_model_alone_decides_counterexamples():
+    def never(_program):
+        raise AssertionError("CRuby ran")
+
+    r = run_with(never, lambda p: "T" if "(n >= 0" in p else "E:ZeroDivisionError")
+    assert (r.accepted, len(r.counterexamples), r.disagreements) == (5, 5, [])
+    assert r.to_json()["engines"] == ["model"]
+    assert "on the model," in r.summary()
+    unsupported = run_with(never, lambda p: "T" if "(n >= 0" in p else "U:no Foo")
+    assert (unsupported.accepted, unsupported.counterexamples) == (5, [])
+
+
 def test_disagreement_and_unsupported():
-    r = run_with(lambda p: "T", lambda p: "F" if "(n >= 0" in p else "U:no Foo")
+    r = run_with(lambda p: "T", lambda p: "F" if "(n >= 0" in p else "U:no Foo", cruby=True)
     assert len(r.disagreements) == 5
     assert r.unsupported == ["no Foo"] * 5
     assert "disagree" in r.summary()
