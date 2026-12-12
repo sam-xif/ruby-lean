@@ -135,6 +135,14 @@ program `LocalsAt` of its parameters to start from. A proof is then:
 2. the contract's three programs, each derived by `derive_triple`, and
    `holdsAt_of_triples`.
 
+After `derive_triple`, `logic_vc` ([`Tactic/LogicVc.lean`](Tactic/LogicVc.lean))
+does the routine part of a verification condition: it reads parameters from
+`LocalsAt`, meets a field reader's specification (`fields_reader_spec`) and
+substitutes its answer, gives an operator's operands, and closes an Integer
+identity left at the end. Because every part is routine for straight-line
+Integer code over fields, the contract prover writes such proofs itself
+(`Books/Contracts/prover/skeleton.py`).
+
 | Proof of `Lists.add`'s contract | Check time |
 |---|---|
 | By running the programs in the kernel ([`add.proof`](../Contracts/prover/examples/add.proof)) | 10.1 s |

@@ -274,6 +274,18 @@ checks in 4.3 s, against 10.1 s for the same contract proved by running
 ([`prover/examples/add.proof`](prover/examples/add.proof)), and `PlaneDot` in
 4.3 s, against 33 s for `GeometryDot`, its contract proved by running.
 
+For a typed contract the prover first writes the standard proof itself
+([`prover/skeleton.py`](prover/skeleton.py)): the derivations, the method's
+specification and the assembly have the same form for every contract, and
+`logic_vc` does the routine part of each verification condition (parameter
+reads, calls to field readers, operands). What depends on the method is its
+answer and what its precondition establishes, which the prover reads off the
+method's body and the precondition program when they are Integer arithmetic on
+the parameters and their fields. If the proof checks, the contract is proved with
+no agent: `ThreeDPlane.dot`, over two three-field points, is proved in 12 s from
+upload, testing included. Otherwise the agent starts from that proof, with `sorry`
+where the prover could not write a part and Lean's messages, and completes it.
+
 The agent is taught both ways and may mix them: a fact the logic needs can be
 proved by running, and what the logic does not cover yet (loops, blocks, Strings,
 writing an instance variable, methods of objects other than field readers) is
@@ -303,7 +315,9 @@ keeps the list with the proof.
    reported as a bug in the model; that runs the program for real, so it is for
    code you trust.
 4. **Prove** ([`prover/agent.py`](prover/agent.py)). Re-check a proof saved by
-   an earlier run, or one given with `--proof`. Otherwise run Claude with four
+   an earlier run, or one given with `--proof`, then, for a typed contract, the
+   standard proof ([`prover/skeleton.py`](prover/skeleton.py)). Otherwise run
+   Claude, starting from that proof when there is one, with four
    tools — `run_lean` (elaborate scratch Lean after the statement),
    `check_proof`, `read_file` and `search` (both limited to the model, the
    books and the docs) — until `check_proof` accepts.
