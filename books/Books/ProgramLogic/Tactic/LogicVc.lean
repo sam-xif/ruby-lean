@@ -73,6 +73,14 @@ macro_rules
        · simp)
     | fail "no LocalsAt")
 
+/-- Prove `(k, ?v) ∈ t` by the first entry whose key unifies with `k`, choosing `?v`:
+    a field reader's table on arguments at variable ids (`entries_reader_spec`). -/
+syntax "mem_pick" : tactic
+macro_rules
+  | `(tactic| mem_pick) => `(tactic| first
+    | exact List.mem_cons_self ..
+    | (apply List.mem_cons_of_mem; mem_pick))
+
 /-- One step of the walk: a call, the answer after it, a branch, an operator, or a
     constant. -/
 syntax "vc_step" : tactic
@@ -80,6 +88,9 @@ macro_rules
   | `(tactic| vc_step) => `(tactic| vc_known; first
     | (refine ⟨_, _, rfl, rfl, ?_⟩)
     | (rw_locals; refine ⟨_, _, rfl, rfl, ?_⟩)
+    | (refine ⟨(?L, ?v), ⟨?mem, by trivial, ?loc⟩, ?_⟩
+       case loc => locals_at
+       case mem => rw_locals; mem_pick)
     | (refine ⟨_, ⟨?_, by trivial, by locals_at⟩, ?_⟩
        · rw_locals; try simp)
     | (refine ⟨(), ⟨?_, ?_⟩, ?_⟩
