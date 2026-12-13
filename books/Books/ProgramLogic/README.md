@@ -211,6 +211,31 @@ conditions are tried only when nothing in them is still unknown, except by
 `assumption`, so the tactic cannot close a goal by choosing an unknown that another
 goal depends on.
 
+## Changing a triple's world
+
+[`WorldChange.lean`](WorldChange.lean) says when a triple proved in one world
+holds in another, which is what putting a judgment into a larger program needs.
+A triple assumes its world of the machine it starts from and guarantees it of
+the machine it ends at, so the world is a conjunct of both its precondition and
+its postcondition (`triple_world_iff`). A triple therefore does not carry over to
+a weaker world, nor to a stronger one for free.
+
+| Theorem | What it says |
+|---|---|
+| `triple_world_narrow` | A stronger world `W' ⊆ W`, if the triple also carries `W'` from start to end |
+| `triple_world_frame` | If `e` ends at an extension of its start machine, for a relation `Ext`, any assertion that extensions keep (`Stable Ext F`) can be added to the world |
+| `triple_world_union` | The worlds a triple holds in are closed under union |
+| `weakestWorld_triple`, `weakestWorld_greatest` | So each `P`, `e`, `Q` has a largest world under inclusion, `weakestWorld`, the union of them all. It holds every machine outside `P` (`weakestWorld_of_not_pre`) |
+
+The weakest world is a definition, not a procedure: deciding whether a machine
+is in it decides whether `e` halts from it. What a derivation gives instead is a
+world that can be written down, its side conditions about `W`: the static facts
+(`IntBinop`, `Spec`, `TopConst`), which carry over to any stronger world (the
+`.mono` lemmas of [`Worlds/ObjectArg.lean`](Worlds/ObjectArg.lean)), and the
+rules' preservation premises, such as the local write's
+`∀ m v, W m → W (m.setLocal x v)`, which are `triple_world_frame`'s stability
+condition one rule at a time.
+
 ## The other files
 
 | File | What it says |
