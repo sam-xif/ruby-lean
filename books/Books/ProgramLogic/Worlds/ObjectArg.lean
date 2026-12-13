@@ -52,7 +52,7 @@ theorem MethodEntry.mono {W W' : Assn} {r : Value} {meth : String} {ps : List St
 
 /-- The world with the objects is a world of the objects' contract. -/
 theorem HeapWorld.objects (m₀ : Machine) (objs rest : List RubyCore.Object) :
-    HeapWorld (grownHeap m₀.heap objs) (idle (world m₀ [] (objs ++ rest))) :=
+    HeapWorld (grownHeap m₀.heap objs) (idle (world m₀ objs rest)) :=
   ⟨rest, by simp [idle, world, grow, grownHeap]⟩
 
 /-- The `j`-th object after `H`'s, in a machine of the world with the objects. -/

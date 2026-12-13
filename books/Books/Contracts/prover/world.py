@@ -16,7 +16,7 @@ named in one of them. A candidate the kernel does not confirm is left out, so a
 header always compiles; every fact is checked before it is written.
 
 A contract with object arguments (`types.py`) also gets them: `argObjects`, the
-objects the statement places after the arrays, as a function of their fields'
+objects the statement places, as a function of their fields'
 values, and `ObjWorld`, the world with them in it (`Worlds/ObjectArg.lean`). For
 each method the programs call that one of the objects' classes defines as a
 field read (`def x = @x`), one dispatch fact per object that has it joins
@@ -99,9 +99,9 @@ def root_clean() -> Fact:
         "kernel_rfl",
         lambda ref: (
             f"""/-- No enumerator runs in `m₀`, nor in any machine of the world. -/
-theorem rootClean_world (arrays : List (Array Value)) (rest : List RubyCore.Object) :
-    Checker.Soundness.RootClean (world m₀ arrays rest) :=
-  RootClean.world (Checker.Soundness.rootCleanB_sound {ref}) arrays rest"""
+theorem rootClean_world (args rest : List RubyCore.Object) :
+    Checker.Soundness.RootClean (world m₀ args rest) :=
+  RootClean.world (Checker.Soundness.rootCleanB_sound {ref}) args rest"""
         ),
     )
 

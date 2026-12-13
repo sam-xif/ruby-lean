@@ -17,8 +17,8 @@ part between them was written to prove it.
 
 The statement is the type-soundness book's reading of the `sig`
 (`Books/Contracts/Denotation.lean`): for every machine of the world, the program's
-machine after its definitions, then one Array per array argument, then any objects
-(`rest`), and for all arguments of the `sig`'s types, `HoldsAt`. The program logic
+machine after its definitions, then one object per object argument, then any
+objects (`rest`), and for all arguments of the `sig`'s types, `HoldsAt`. The program logic
 (`Books/ProgramLogic/`) is imported, to prove it with.
 -/
 namespace Books.Contracts.Proved.ListsSize
@@ -454,7 +454,7 @@ def call : Expr := body 1 callProgram
     call left, accepts. -/
 def Statement : Prop :=
   ∀ (arr : Array Value) (rest : List RubyCore.Object),
-    HoldsAt (world m₀ [arr] rest) [slot m₀ 0] [(.arrayOf .int)] .int call
+    HoldsAt (world m₀ [arrayObj arr] rest) [slot m₀ 0] [(.arrayOf .int)] .int call
       ["arr"] pre ["a", "r"] post
 
 /-! ## The world's facts
@@ -508,9 +508,9 @@ theorem world_dispatch :
   · intro m site; cases site <;> intros <;> kernel_rfl
 
 /-- No enumerator runs in `m₀`, nor in any machine of the world. -/
-theorem rootClean_world (arrays : List (Array Value)) (rest : List RubyCore.Object) :
-    Checker.Soundness.RootClean (world m₀ arrays rest) :=
-  RootClean.world (Checker.Soundness.rootCleanB_sound world_dispatch.1) arrays rest
+theorem rootClean_world (args rest : List RubyCore.Object) :
+    Checker.Soundness.RootClean (world m₀ args rest) :=
+  RootClean.world (Checker.Soundness.rootCleanB_sound world_dispatch.1) args rest
 
 /-- The constant `Lists` names the method's owner. -/
 theorem owner_const : TopConst W "Lists" ownerV := TopConst.of_grownHeap world_dispatch.2.1
@@ -546,7 +546,7 @@ theorem length_spec : Spec W "length" (Array Value × Array Frame)
 itself, which the kernel leaves as `L == L` for the unknown length `L`. -/
 
 abbrev C (ns : List Int) (rest : List RubyCore.Object) : Machine :=
-  bindIn (world m₀ [(ns.map Value.int).toArray] rest) (argNames 1) [slot m₀ 0] call
+  bindIn (world m₀ [arrayObj (ns.map Value.int).toArray] rest) (argNames 1) [slot m₀ 0] call
 abbrev P (ns : List Int) (rest : List RubyCore.Object) : Machine :=
   bindIn (outcome (after 9 (C ns rest))).2 ["a", "r"]
     [slot m₀ 0, (outcome (after 9 (C ns rest))).1] post

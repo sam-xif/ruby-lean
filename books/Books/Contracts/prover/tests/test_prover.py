@@ -178,12 +178,12 @@ def test_typed_header():
     hd = header(array_contract(), "RubyCore.Expr.nil")
     assert hd.typed
     assert hd.name == "ListsAdd"
-    # `rest` names the objects after the arrays, so the argument is renamed.
+    # `rest` names the objects after the arguments, so the argument is renamed.
     assert hd.params == ["arr", "rest_arg"]
     assert "import Books.Contracts.Denotation" in hd.text
     assert (
         "∀ (arr : Array Value) (rest_arg : Value) (rest : List RubyCore.Object),\n"
-        "    HoldsAt (world m₀ [arr] rest) [slot m₀ 0, rest_arg] [(.arrayOf .int), .int] "
+        "    HoldsAt (world m₀ [arrayObj arr] rest) [slot m₀ 0, rest_arg] [(.arrayOf .int), .int] "
         "(.arrayOf .int) call\n"
         '      ["arr", "rest"] pre ["a", "x", "r"] post'
     ) in hd.text
@@ -258,7 +258,7 @@ def test_typed_header_with_an_object_argument():
     placed = 'instObj (classIdOf m₀ "Point") [("@y", p_y), ("@x", p_x)]'
     assert (
         "∀ (p_x p_y n : Value) (rest : List RubyCore.Object),\n"
-        f"    HoldsAt (world m₀ [] ([{placed}] ++ rest)) [slot m₀ 0, n] "
+        f"    HoldsAt (world m₀ [{placed}] rest) [slot m₀ 0, n] "
         f'[(.inst "Point" ({SPINE})), .int] .int call'
     ) in hd.text
     # The call binds one local per parameter, not per field.
@@ -324,7 +324,7 @@ def test_machine_literal():
 def test_typed_surveys():
     hd = header(array_contract(), "RubyCore.Expr.nil")
     pre, call, post = pipeline.typed_surveys(hd)
-    world = "world m₀ [#[.int 1, .int 2]] []"
+    world = "world m₀ [arrayObj (#[.int 1, .int 2])] []"
     assert (
         pre == f'#kernel_steps 20000 (bindIn ({world}) ["arr", "rest"] [slot m₀ 0, .int 1] pre)\n'
     )
@@ -335,7 +335,7 @@ def test_typed_surveys():
 def test_typed_surveys_with_an_object_argument():
     hd = header(object_contract(), "RubyCore.Expr.nil", typed=True)
     pre, _, _ = pipeline.typed_surveys(hd)
-    world = 'world m₀ [] [instObj (classIdOf m₀ "Point") [("@y", .int 1), ("@x", .int 1)]]'
+    world = 'world m₀ [instObj (classIdOf m₀ "Point") [("@y", .int 1), ("@x", .int 1)]] []'
     assert pre == f'#kernel_steps 20000 (bindIn ({world}) ["p", "n"] [slot m₀ 0, .int 1] pre)\n'
 
 

@@ -17,11 +17,11 @@ part between them was written to prove it.
 
 The statement is the type-soundness book's reading of the `sig`
 (`Books/Contracts/Denotation.lean`): for every machine of the world, the program's
-machine after its definitions, then one Array per array argument, then any objects
-(`rest`), and for all arguments of the `sig`'s types, `HoldsAt`. The program logic
+machine after its definitions, then one object per object argument, then any
+objects (`rest`), and for all arguments of the `sig`'s types, `HoldsAt`. The program logic
 (`Books/ProgramLogic/`) is imported, to prove it with.
 
-Each object argument is a new object placed after the arrays, of its exact class,
+Each object argument is a new object placed in argument order, of its exact class,
 with the instance variables the type checker proved its `initialize` sets
 (`Books/Contracts/CheckedTypes.lean`) holding values of their types:
 
@@ -641,7 +641,7 @@ def call : Expr := body 2 callProgram
     call left, accepts. -/
 def Statement : Prop :=
   ∀ (p_x p_y q_x q_y : Value) (rest : List RubyCore.Object),
-    HoldsAt (world m₀ [] ([instObj (classIdOf m₀ "Point") [("@y", p_y), ("@x", p_x)], instObj (classIdOf m₀ "Point") [("@y", q_y), ("@x", q_x)]] ++ rest)) [slot m₀ 0, slot m₀ 1] [(.inst "Point" (Checker.Ty.ivarCons "@x" (Checker.Ty.int) (Checker.Ty.ivarCons "@y" (Checker.Ty.int) (Checker.Ty.ivar0)))), (.inst "Point" (Checker.Ty.ivarCons "@x" (Checker.Ty.int) (Checker.Ty.ivarCons "@y" (Checker.Ty.int) (Checker.Ty.ivar0))))] .int call
+    HoldsAt (world m₀ [instObj (classIdOf m₀ "Point") [("@y", p_y), ("@x", p_x)], instObj (classIdOf m₀ "Point") [("@y", q_y), ("@x", q_x)]] rest) [slot m₀ 0, slot m₀ 1] [(.inst "Point" (Checker.Ty.ivarCons "@x" (Checker.Ty.int) (Checker.Ty.ivarCons "@y" (Checker.Ty.int) (Checker.Ty.ivar0)))), (.inst "Point" (Checker.Ty.ivarCons "@x" (Checker.Ty.int) (Checker.Ty.ivarCons "@y" (Checker.Ty.int) (Checker.Ty.ivar0))))] .int call
       ["p", "q"] pre ["p", "q", "r"] post
 
 /-! ## The world's facts
@@ -742,9 +742,9 @@ theorem world_dispatch :
   · intro m site; cases site <;> intros <;> kernel_rfl
 
 /-- No enumerator runs in `m₀`, nor in any machine of the world. -/
-theorem rootClean_world (arrays : List (Array Value)) (rest : List RubyCore.Object) :
-    Checker.Soundness.RootClean (world m₀ arrays rest) :=
-  RootClean.world (Checker.Soundness.rootCleanB_sound world_dispatch.1) arrays rest
+theorem rootClean_world (args rest : List RubyCore.Object) :
+    Checker.Soundness.RootClean (world m₀ args rest) :=
+  RootClean.world (Checker.Soundness.rootCleanB_sound world_dispatch.1) args rest
 
 /-- The constant `Plane` names the method's owner. -/
 theorem owner_const : TopConst W "Plane" ownerV := TopConst.of_grownHeap world_dispatch.2.1
@@ -883,10 +883,10 @@ theorem post_triple (p_x p_y q_x q_y : Int) (v : Value) :
 theorem proof : Statement := by
   intro p_x p_y q_x q_y rest ht
   have hw := HeapWorld.objects m₀ (argObjects p_x p_y q_x q_y) rest
-  have h0 : ∀ x, ivarOf (world m₀ [] (argObjects p_x p_y q_x q_y ++ rest)).heap (slot m₀ 0) x =
+  have h0 : ∀ x, ivarOf (world m₀ (argObjects p_x p_y q_x q_y) rest).heap (slot m₀ 0) x =
       (([("@y", p_y), ("@x", p_x)].find? (·.1 == x)).map (·.2)).getD .nil :=
     fun x => ivarOf_grown hw (j := 0) (by simp) x
-  have h1 : ∀ x, ivarOf (world m₀ [] (argObjects p_x p_y q_x q_y ++ rest)).heap (slot m₀ 1) x =
+  have h1 : ∀ x, ivarOf (world m₀ (argObjects p_x p_y q_x q_y) rest).heap (slot m₀ 1) x =
       (([("@y", q_y), ("@x", q_x)].find? (·.1 == x)).map (·.2)).getD .nil :=
     fun x => ivarOf_grown hw (j := 1) (by simp) x
   have ht' := ht
@@ -897,7 +897,7 @@ theorem proof : Statement := by
   obtain ⟨p_y, rfl⟩ : ∃ i, p_y = .int i := by cases p_y <;> simp_all [isIntV]
   obtain ⟨q_x, rfl⟩ : ∃ i, q_x = .int i := by cases q_x <;> simp_all [isIntV]
   obtain ⟨q_y, rfl⟩ : ∃ i, q_y = .int i := by cases q_y <;> simp_all [isIntV]
-  exact holdsAt_of_triples_locals (HeapWorld.frameFree _) (rootClean_world [] _) hw
+  exact holdsAt_of_triples_locals (HeapWorld.frameFree _) (rootClean_world _ _) hw
     (fun _ => True) (fun _ _ _ h => h) trivial (Pin p_x p_y q_x q_y) (fun v _ => v = result p_x p_y q_x q_y)
     (fun _ _ _ _ h => h) (by decide) (by decide) (by simp only [List.length]; decide)
     (fun _ => (pre_triple p_x p_y q_x q_y).sound)

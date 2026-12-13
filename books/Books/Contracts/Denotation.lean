@@ -32,10 +32,13 @@ Proving a contract from an arbitrary machine would need a lemma for every transi
 a contract here quantifies over a narrower family that the kernel can still evaluate:
 
 * the **program's machine** `m₀`, after its definitions have run, which is concrete;
-* then **one object per array argument**, at the first free ids, in argument order; each is
-  an ordinary `Array` (class `Array`, no singleton class, no instance variables, not
-  frozen) whose elements are arbitrary;
-* then **any objects at all** (`rest`), which the elements may refer to.
+* then **one object per object argument**, at the first free ids, in argument order. An
+  array argument is an ordinary `Array` (`arrayObj`: class `Array`, no singleton class,
+  no instance variables, not frozen) whose elements are arbitrary. An instance argument
+  is an ordinary instance of its class (`instObj`) whose fields, the ones the type checker
+  proved `initialize` sets, hold arbitrary values. Which object an argument is placed as
+  is read off its type;
+* then **any objects at all** (`rest`), which the elements and fields may refer to.
 
 Because `m₀`'s objects come first and the unknown parts come after them, the kernel
 reduces every read of the program's classes and methods, and every read of an argument,
@@ -43,12 +46,13 @@ to a concrete answer: `Heap.get` on `m₀`'s objects ++ unknown objects peels th
 Within that family the statement is general: the array's length and elements are
 unknown, and so is every other object.
 
-What it leaves out, said plainly: an argument array somewhere other than the first free
-id, one with a singleton class or instance variables, two arguments that are the same
-array, and a program state other than "just after the definitions ran". Covering an
-argument at any id needs a renaming lemma (runs from heaps that differ by a permutation
-of fresh ids agree up to that permutation), which the type-soundness book's
-`Denotation/Ext.lean` notes but does not prove.
+What it leaves out, said plainly: an argument somewhere other than the first free ids,
+one with a singleton class or other instance variables, two arguments that are the same
+object, and a program state other than "just after the definitions ran". An argument at
+any id cannot be had from a renaming lemma (runs from heaps that differ by a permutation
+of fresh ids agree up to that permutation), because no such lemma holds of the model:
+`Object#inspect` writes an object's id into a String (`fakeAddr`), so a program can tell
+two placements apart.
 -/
 
 namespace Books.Contracts.Denotation
@@ -67,12 +71,12 @@ def grow (m : Machine) (extra : List RubyCore.Object) : Machine :=
 /-- An ordinary `Array` holding `xs`. -/
 def arrayObj (xs : Array Value) : RubyCore.Object := { klass := Boot.arrayId, payload := .arr xs }
 
-/-- **The contract's world**: the program's machine `m₀`, then one ordinary `Array` per
-array argument, then any objects at all. -/
-def world (m₀ : Machine) (arrays : List (Array Value)) (rest : List RubyCore.Object) : Machine :=
-  grow m₀ (arrays.map arrayObj ++ rest)
+/-- **The contract's world**: the program's machine `m₀`, then the object arguments'
+objects (`args`), then any objects at all. -/
+def world (m₀ : Machine) (args rest : List RubyCore.Object) : Machine :=
+  grow m₀ (args ++ rest)
 
-/-- The `i`-th array argument: the `i`-th object after `m₀`'s. -/
+/-- The `i`-th object argument: the `i`-th object after `m₀`'s. -/
 def slot (m₀ : Machine) (i : Nat) : Value := .ref (m₀.heap.objs.size + i)
 
 /-- The class named `n` in `m`, as the type-soundness book resolves a class name
@@ -81,7 +85,7 @@ def classIdOf (m : Machine) (n : String) : ObjId := (classNamed? m.heap n).getD 
 
 /-- An ordinary instance of class `k` whose instance variables are `ivars`, newest
 first, as the model's `bindIvar` adds them. An object argument is placed in the
-world this way, after the array arguments, with the fields the type checker proved
+world this way, among the object arguments, with the fields the type checker proved
 `initialize` sets (`Books/Contracts/CheckedTypes.lean`) holding unknown values. -/
 def instObj (k : ObjId) (ivars : List (String × Value)) : RubyCore.Object :=
   { klass := k, ivars := ivars }
@@ -174,11 +178,11 @@ theorem grow_get_right (m : Machine) (extra : List RubyCore.Object) (i : Nat) :
   simp [grow, Heap.get, Array.getD_eq_getD_getElem?, List.getD_eq_getElem?_getD,
     List.getElem?_append_right]
 
-/-- The `i`-th array argument holds the `i`-th array. -/
-theorem world_slot (m₀ : Machine) (arrays : List (Array Value)) (rest : List RubyCore.Object)
-    (i : Nat) (hi : i < arrays.length) :
-    (world m₀ arrays rest).heap.get (m₀.heap.objs.size + i) = arrayObj arrays[i] := by
-  rw [world, grow_get_right, List.getD_eq_getElem?_getD, List.getElem?_append_left (by simpa)]
+/-- The `i`-th object argument is the `i`-th object of `args`. -/
+theorem world_slot (m₀ : Machine) (args rest : List RubyCore.Object)
+    (i : Nat) (hi : i < args.length) :
+    (world m₀ args rest).heap.get (m₀.heap.objs.size + i) = args[i] := by
+  rw [world, grow_get_right, List.getD_eq_getElem?_getD, List.getElem?_append_left hi]
   simp [List.getElem?_eq_getElem hi]
 
 /-- An array whose elements are all integers is the array of some list of integers. -/
@@ -198,13 +202,17 @@ theorem ints_of_den {xs : Array Value} {m : Machine} (h : ∀ x ∈ xs, denM .in
 list of integers. This is how a proof turns the typed statement into one the kernel can
 evaluate, with the list as the only unknown. -/
 theorem den_int_array (m₀ : Machine) (xs : Array Value) (rest : List RubyCore.Object)
-    (h : denM (.arrayOf .int) (world m₀ [xs] rest) (slot m₀ 0)) :
+    (h : denM (.arrayOf .int) (world m₀ [arrayObj xs] rest) (slot m₀ 0)) :
     ∃ ns : List Int, xs = (ns.map Value.int).toArray := by
-  obtain ⟨ys, hys, hall⟩ : ∃ ys, arrElems? (world m₀ [xs] rest).heap (slot m₀ 0) = some ys ∧
-      ∀ x ∈ ys, denM .int (world m₀ [xs] rest) x := by simpa only [denM] using h
-  simp only [slot, arrElems?, world_slot m₀ [xs] rest 0 (by simp), arrayObj] at hys
-  simp only [List.getElem_cons_zero, Option.some.injEq] at hys
-  exact ints_of_den (m := world m₀ [xs] rest) (hys ▸ hall)
+  obtain ⟨ys, hys, hall⟩ : ∃ ys, arrElems? (world m₀ [arrayObj xs] rest).heap (slot m₀ 0) =
+      some ys ∧ ∀ x ∈ ys, denM .int (world m₀ [arrayObj xs] rest) x := by
+    simpa only [denM] using h
+  have hg : (world m₀ [arrayObj xs] rest).heap.get (m₀.heap.objs.size + 0) = arrayObj xs :=
+    world_slot m₀ [arrayObj xs] rest 0 (by simp)
+  simp only [slot, arrElems?] at hys
+  rw [hg] at hys
+  simp only [arrayObj, Option.some.injEq] at hys
+  exact ints_of_den (m := world m₀ [arrayObj xs] rest) (hys ▸ hall)
 
 /-- The converse: an array of integers is an `Array[Integer]`, at every machine whose heap
 holds it. -/
@@ -235,7 +243,7 @@ theorem den_nilable {τ : Checker.Ty} {m : Machine} {v : Value} :
 
 An object a method creates, such as a String literal it returns, is allocated at the
 heap's next free id. In a world with an unknown `rest`, that id is
-`m₀.heap.objs.size + arrays + rest.length`, which the kernel cannot compute, so it cannot
+`m₀.heap.objs.size + args.length + rest.length`, which the kernel cannot compute, so it cannot
 read the object back. These lemmas read it back from `Heap.alloc` instead: state the
 call's heap as `(h.alloc o).2` and its result as `.ref (h.alloc o).1` (each by
 `kernel_rfl`, with `h` the heap before the allocation), then rewrite. -/

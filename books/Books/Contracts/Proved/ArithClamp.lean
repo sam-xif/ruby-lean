@@ -17,8 +17,8 @@ part between them was written to prove it.
 
 The statement is the type-soundness book's reading of the `sig`
 (`Books/Contracts/Denotation.lean`): for every machine of the world, the program's
-machine after its definitions, then one Array per array argument, then any objects
-(`rest`), and for all arguments of the `sig`'s types, `HoldsAt`. The program logic
+machine after its definitions, then one object per object argument, then any
+objects (`rest`), and for all arguments of the `sig`'s types, `HoldsAt`. The program logic
 (`Books/ProgramLogic/`) is imported, to prove it with.
 -/
 namespace Books.Contracts.Proved.ArithClamp
@@ -1876,9 +1876,9 @@ theorem world_dispatch :
   · intro m site; cases site <;> intros <;> kernel_rfl
 
 /-- No enumerator runs in `m₀`, nor in any machine of the world. -/
-theorem rootClean_world (arrays : List (Array Value)) (rest : List RubyCore.Object) :
-    Checker.Soundness.RootClean (world m₀ arrays rest) :=
-  RootClean.world (Checker.Soundness.rootCleanB_sound world_dispatch.1) arrays rest
+theorem rootClean_world (args rest : List RubyCore.Object) :
+    Checker.Soundness.RootClean (world m₀ args rest) :=
+  RootClean.world (Checker.Soundness.rootCleanB_sound world_dispatch.1) args rest
 
 /-- The constant `Arith` names the method's owner. -/
 theorem owner_const : TopConst W "Arith" ownerV := TopConst.of_grownHeap world_dispatch.2.1

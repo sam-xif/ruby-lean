@@ -6,7 +6,8 @@ import Books.Contracts.Denotation
 # An array argument after a known heap
 
 A typed contract's world (`Books/Contracts/Denotation.lean`) is a known machine,
-then one ordinary Array per array argument, then any objects. In the heap world
+then one object per object argument (an ordinary Array for an array argument), then
+any objects. In the heap world
 `HeapWorld H₀` the first array argument is the object right after `H₀`'s, at
 `s = .ref H₀.objs.size`. `ArrAtIn H₀ xs` says it holds `xs`; its revision, which
 every write bumps, is left unknown.
@@ -49,15 +50,15 @@ theorem arrElems_slot {m₀ m : Machine} {xs : Array Value} (h : ArrAtIn m₀.he
   arrElems_arrAtIn h
 
 theorem RootClean.world {m₀ : Machine} (h : Checker.Soundness.RootClean m₀)
-    (arrays : List (Array Value)) (rest : List RubyCore.Object) :
-    Checker.Soundness.RootClean (world m₀ arrays rest) := h
+    (args rest : List RubyCore.Object) :
+    Checker.Soundness.RootClean (world m₀ args rest) := h
 
-theorem HeapWorld.world (m₀ : Machine) (arrays : List (Array Value))
-    (rest : List RubyCore.Object) : HeapWorld m₀.heap (idle (world m₀ arrays rest)) :=
+theorem HeapWorld.world (m₀ : Machine) (args rest : List RubyCore.Object) :
+    HeapWorld m₀.heap (idle (world m₀ args rest)) :=
   ⟨_, rfl⟩
 
 theorem ArrAtIn.world (m₀ : Machine) (xs : Array Value) (rest : List RubyCore.Object) :
-    ArrAtIn m₀.heap xs (idle (world m₀ [xs] rest)) :=
+    ArrAtIn m₀.heap xs (idle (world m₀ [arrayObj xs] rest)) :=
   ⟨0, rest, rfl⟩
 
 section

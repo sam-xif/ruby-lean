@@ -432,14 +432,14 @@ DEFINITIONS_FUEL = 100000
 
 def typed_header(contract: dict) -> Header:
     """The `denM` statement of a contract with an Array argument or result: for
-    every machine of the world (the program's machine, one Array per array
+    every machine of the world (the program's machine, one object per object
     argument, then any objects) and every argument of its `sig` type, `HoldsAt`."""
     t = contract["typed"]
     if t.get("error"):
         raise ContractError(t["error"])
     name = contract_name(contract)
     leaves = contract["leaves"]
-    params, types, arrays, args, placed = typed_params(contract)
+    params, types, _, args, placed = typed_params(contract)
 
     programs = {
         "defs": t["definitions"],
@@ -462,9 +462,7 @@ def typed_header(contract: dict) -> Header:
         else f"returns({contract['returns']})"
     )
     binder = binders([*params, "rest"], [*types, "List RubyCore.Object"])
-    world = f"world m₀ [{', '.join(arrays)}] rest"
-    if placed:
-        world = f"world m₀ [{', '.join(arrays)}] ([{', '.join(placed)}] ++ rest)"
+    world = f"world m₀ [{', '.join(placed)}] rest"
 
     def defn(key: str, doc: str) -> str:
         return f"""/-- {doc}
@@ -511,8 +509,8 @@ part between them was written to prove it.
 
 The statement is the type-soundness book's reading of the `sig`
 (`Books/Contracts/Denotation.lean`): for every machine of the world, the program's
-machine after its definitions, then one Array per array argument, then any objects
-(`rest`), and for all arguments of the `sig`'s types, `HoldsAt`. The program logic
+machine after its definitions, then one object per object argument, then any
+objects (`rest`), and for all arguments of the `sig`'s types, `HoldsAt`. The program logic
 (`Books/ProgramLogic/`) is imported, to prove it with.{objects_doc(contract)}
 -/
 namespace {module_name(name)}
@@ -573,7 +571,7 @@ def objects_doc(contract: dict) -> str:
             f"* `{o['param']}`: an ordinary `{o['class']}` whose instance variables are {fs}"
         )
     return (
-        "\n\nEach object argument is a new object placed after the arrays, of its exact class,\n"
+        "\n\nEach object argument is a new object placed in argument order, of its exact class,\n"
         "with the instance variables the type checker proved its `initialize` sets\n"
         "(`Books/Contracts/CheckedTypes.lean`) holding values of their types:\n\n"
         + "\n".join(lines)
@@ -590,11 +588,11 @@ def _typed_ident(name: str) -> str:
 
 def typed_params(contract: dict) -> tuple[list[str], list[str], list[str], list[str], list[str]]:
     """A typed statement's parameters, their Lean types, the array parameters, the
-    arguments, and the objects placed after the arrays. An Integer is a value; an
-    array is placed in the world, and its argument is its `slot`; an object
-    argument is an instance of its class whose fields, the ones the type checker
-    proved its `initialize` sets (`types.py`), hold one value parameter each, and
-    is placed after the arrays."""
+    arguments, and the objects placed in the world. An Integer is a value. An
+    object argument is placed in the world, in argument order, and its argument is
+    its `slot`: an array as an ordinary Array of its parameter, an instance as an
+    ordinary instance of its class whose fields, the ones the type checker proved
+    its `initialize` sets (`types.py`), hold one value parameter each."""
     t = contract["typed"]
     kinds = {leaf["name"]: leaf["type"] for leaf in contract["leaves"]}
     objects = {o["index"]: o for o in t.get("objects") or []}
@@ -605,8 +603,6 @@ def typed_params(contract: dict) -> tuple[list[str], list[str], list[str], list[
     if len(set(idents.values())) != len(names):
         raise ContractError("two parameters have the same Lean name")
     params, types, arrays, args, placed = [], [], [], [], []
-    n_arrays = sum(kinds.get(p) == "IntArray" for i, p in enumerate(contract["params"])
-                   if i not in objects)  # fmt: skip
     for i, p in enumerate(contract["params"]):
         if i in objects:
             o = objects[i]
@@ -614,13 +610,14 @@ def typed_params(contract: dict) -> tuple[list[str], list[str], list[str], list[
                      for (iv, _), leaf in zip(o["fields"], o["leaves"], strict=True)]  # fmt: skip
             params.extend(idents[leaf] for leaf in o["leaves"])
             types.extend("Value" for _ in o["leaves"])
-            args.append(f"slot m₀ {n_arrays + len(placed)}")
+            args.append(f"slot m₀ {len(placed)}")
             placed.append(f'instObj (classIdOf m₀ "{o["class"]}") [{", ".join(reversed(ivars))}]')
         elif kinds.get(p) == "IntArray":
             params.append(idents[p])
             types.append("Array Value")
-            args.append(f"slot m₀ {len(arrays)}")
+            args.append(f"slot m₀ {len(placed)}")
             arrays.append(idents[p])
+            placed.append(f"arrayObj {idents[p]}")
         else:
             params.append(idents[p])
             types.append("Value")

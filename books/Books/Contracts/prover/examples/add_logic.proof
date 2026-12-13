@@ -87,7 +87,7 @@ theorem post_derivable (x r : Value) :
 
 theorem proof : Statement := by
   intro xs x rest
-  refine holdsAt_of_triples (HeapWorld.frameFree _) (rootClean_world [xs] rest)
+  refine holdsAt_of_triples (HeapWorld.frameFree _) (rootClean_world [arrayObj xs] rest)
     (HeapWorld.world _ _ _) (ArrAt xs) (fun _ _ _ h => h) (ArrAtIn.world _ xs rest) True
     (Result x)
     (fun _ _ _ _ h => h) (by decide) (by decide) (by simp only [List.length]; decide)

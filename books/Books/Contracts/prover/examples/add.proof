@@ -2,7 +2,7 @@
 element, which the kernel cannot find in an array of unknown length. -/
 
 abbrev C (ns : List Int) (rest : List RubyCore.Object) (n : Int) : Machine :=
-  bindIn (world m₀ [(ns.map Value.int).toArray] rest) (argNames 2) [slot m₀ 0, .int n] call
+  bindIn (world m₀ [arrayObj (ns.map Value.int).toArray] rest) (argNames 2) [slot m₀ 0, .int n] call
 abbrev P (ns : List Int) (rest : List RubyCore.Object) (n : Int) : Machine :=
   bindIn (outcome (after 13 (C ns rest n))).2 ["a", "x", "r"]
     [slot m₀ 0, .int n, (outcome (after 13 (C ns rest n))).1] post

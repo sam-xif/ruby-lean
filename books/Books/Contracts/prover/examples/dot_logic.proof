@@ -71,10 +71,10 @@ theorem post_triple (p_x p_y q_x q_y : Int) (v : Value) :
 theorem proof : Statement := by
   intro p_x p_y q_x q_y rest ht
   have hw := HeapWorld.objects m₀ (argObjects p_x p_y q_x q_y) rest
-  have h0 : ∀ x, ivarOf (world m₀ [] (argObjects p_x p_y q_x q_y ++ rest)).heap (slot m₀ 0) x =
+  have h0 : ∀ x, ivarOf (world m₀ (argObjects p_x p_y q_x q_y) rest).heap (slot m₀ 0) x =
       (([("@y", p_y), ("@x", p_x)].find? (·.1 == x)).map (·.2)).getD .nil :=
     fun x => ivarOf_grown hw (j := 0) (by simp) x
-  have h1 : ∀ x, ivarOf (world m₀ [] (argObjects p_x p_y q_x q_y ++ rest)).heap (slot m₀ 1) x =
+  have h1 : ∀ x, ivarOf (world m₀ (argObjects p_x p_y q_x q_y) rest).heap (slot m₀ 1) x =
       (([("@y", q_y), ("@x", q_x)].find? (·.1 == x)).map (·.2)).getD .nil :=
     fun x => ivarOf_grown hw (j := 1) (by simp) x
   have ht' := ht
@@ -85,7 +85,7 @@ theorem proof : Statement := by
   obtain ⟨p_y, rfl⟩ : ∃ i, p_y = .int i := by cases p_y <;> simp_all [isIntV]
   obtain ⟨q_x, rfl⟩ : ∃ i, q_x = .int i := by cases q_x <;> simp_all [isIntV]
   obtain ⟨q_y, rfl⟩ : ∃ i, q_y = .int i := by cases q_y <;> simp_all [isIntV]
-  exact holdsAt_of_triples_locals (HeapWorld.frameFree _) (rootClean_world [] _) hw
+  exact holdsAt_of_triples_locals (HeapWorld.frameFree _) (rootClean_world _ _) hw
     (fun _ => True) (fun _ _ _ h => h) trivial (Pin p_x p_y q_x q_y) (fun v _ => v = result p_x p_y q_x q_y)
     (fun _ _ _ _ h => h) (by decide) (by decide) (by simp only [List.length]; decide)
     (fun _ => (pre_triple p_x p_y q_x q_y).sound)

@@ -192,9 +192,12 @@ How it differs from the statement above:
 - **The return type is a fact proved in Lean** (`denM τᵣ m' v`), not an `is_a?`
   check.
 
-The world is the program's machine after its definitions have run. Next come
-one ordinary `Array` per array argument, at the first free ids, then any objects
-at all. The array's length and elements, and every later object, are unknown,
+The world is the program's machine after its definitions have run. Next comes
+one object per object argument, at the first free ids in argument order, read
+off the argument's type: an ordinary `Array` for an array, an ordinary instance
+of its class for an instance. Then come any objects at all. Where an argument is
+placed is a choice the statement makes; no renaming lemma could free it, since
+`Object#inspect` writes an object's id into a String. The array's length and elements, and every later object, are unknown,
 yet the kernel still evaluates calls: the program's objects come first, so
 every read of a class, a method or an argument reduces. A proof turns
 `denM (.arrayOf .int)` into "the array holds some `ns : List Int`"

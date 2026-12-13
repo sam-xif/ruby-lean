@@ -51,7 +51,7 @@ def m₀ : Machine := finished 100000 defs
 
 /-- The contract's world: the program's machine, the array argument holding `xs`, then
 any objects `rest`. -/
-def W (xs : Array Value) (rest : List RubyCore.Object) : Machine := world m₀ [xs] rest
+def W (xs : Array Value) (rest : List RubyCore.Object) : Machine := world m₀ [arrayObj xs] rest
 /-- The array argument. -/
 def A : Value := slot m₀ 0
 /-- `Sorting.meth(a)`, called in the world. -/

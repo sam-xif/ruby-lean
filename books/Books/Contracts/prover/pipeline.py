@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import threading
 import traceback
 from collections.abc import Callable
@@ -119,17 +120,17 @@ SURVEY_ARRAY = "#[.int 1, .int 2]"
 
 def typed_surveys(h: lean.Header) -> list[str]:
     """For a typed statement: the precondition, the call, and the postcondition
-    after the call, on one sample in a world with nothing after the arrays. The
+    after the call, on one sample in a world with nothing after the arguments. The
     statement's own runs have unknown arrays, and may stop sooner."""
     t = h.contract["typed"]
-    _, types, _, args, _ = lean.typed_params(h.contract)
-    arrays = [ty for ty in types if ty == "Array Value"]
-    # Every value the statement quantifies over is 1 here, an object's fields included.
-    objects = [
-        f'instObj (classIdOf m₀ "{o.cls}") [{", ".join(f"({chr(34)}{iv}{chr(34)}, .int 1)" for iv, _ in reversed(o.fields))}]'
-        for o in lean.world_objects(h.contract)
-    ]
-    world = f"world m₀ [{', '.join(SURVEY_ARRAY for _ in arrays)}] [{', '.join(objects)}]"
+    _, _, arrays, args, placed = lean.typed_params(h.contract)
+    # Every value the statement quantifies over is 1 here, an object's fields
+    # included, and every array is `SURVEY_ARRAY`.
+    one = dict.fromkeys(arrays, f"({SURVEY_ARRAY})")
+    one.update({n: ".int 1" for o in lean.world_objects(h.contract) for _, n in o.fields})
+    objects = [re.sub(r'"[^"]*"|[A-Za-z_][A-Za-z0-9_\']*',
+                      lambda w: one.get(w.group(0), w.group(0)), p) for p in placed]  # fmt: skip
+    world = f"world m₀ [{', '.join(objects)}] []"
     args = [a if a.startswith("slot m₀ ") else ".int 1" for a in args]
     arglist = f"[{', '.join(args)}]"
     pre = lean._strings(t["pre_params"])

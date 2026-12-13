@@ -274,7 +274,7 @@ def generate(h: lean.Header) -> Skeleton | None:
         for o in objs:
             ivars = ", ".join(f'("{iv}", {v})' for iv, v in reversed(o.fields))
             reads.append(
-                f"  have h{o.slot} : ∀ x, ivarOf (world m₀ [] (argObjects {intro_vals} ++ rest)).heap "
+                f"  have h{o.slot} : ∀ x, ivarOf (world m₀ (argObjects {intro_vals}) rest).heap "
                 f"(slot m₀ {o.slot}) x =\n"
                 f"      (([{ivars}].find? (·.1 == x)).map (·.2)).getD .nil :=\n"
                 f"    fun x => ivarOf_grown hw (j := {o.slot}) (by simp) x"
@@ -284,7 +284,7 @@ def generate(h: lean.Header) -> Skeleton | None:
             "\n  have ht' := ht\n  simp only [Typed, denM] at ht'\n"
             f"  simp only [denSpineFrom, {spines}] at ht'\n  simp [List.find?, denM] at ht'"
         )
-        root = "(rootClean_world [] _) hw"
+        root = "(rootClean_world _ _) hw"
     else:
         objects_line = "  have hw := HeapWorld.world m₀ [] rest"
         typed_lines = "  have ht' := ht\n  simp only [Typed, denM] at ht'"

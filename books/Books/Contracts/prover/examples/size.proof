@@ -2,7 +2,7 @@
 itself, which the kernel leaves as `L == L` for the unknown length `L`. -/
 
 abbrev C (ns : List Int) (rest : List RubyCore.Object) : Machine :=
-  bindIn (world m₀ [(ns.map Value.int).toArray] rest) (argNames 1) [slot m₀ 0] call
+  bindIn (world m₀ [arrayObj (ns.map Value.int).toArray] rest) (argNames 1) [slot m₀ 0] call
 abbrev P (ns : List Int) (rest : List RubyCore.Object) : Machine :=
   bindIn (outcome (after 9 (C ns rest))).2 ["a", "r"]
     [slot m₀ 0, (outcome (after 9 (C ns rest))).1] post
