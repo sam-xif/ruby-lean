@@ -123,10 +123,13 @@ it; then what the rules need from them, by lemmas proved once for any heap and
 only instantiated (`TopConst.of_grownHeap`, `MethodEntry.of_frame`,
 `IntBinop.of_grownHeap`, the array argument's specifications in
 [`Worlds/ArrayArg.lean`](Worlds/ArrayArg.lean)). Object arguments live in a
-larger world, `m₀`'s objects then the arguments
-([`Worlds/ObjectArg.lean`](Worlds/ObjectArg.lean)): a fact of the smaller world
-carries over (`IntBinop.mono`, `MethodEntry.mono`), and a field-reading method on
-an argument gets its specification from `field_reader_spec`. That specification
+smaller world, the machines whose heap also holds each argument's object at its
+id, with the ids variables ([`Worlds/Placed.lean`](Worlds/Placed.lean)): a fact
+of the larger world carries over (`IntBinop.mono`, `MethodEntry.mono`), calling a
+method on an argument is one dispatch fact per class, evaluated with the receiver
+at any id (`ref_dispatch`), and a field-reading method gets its specification
+from `field_reader_spec`. Nothing in such a proof names an id, so it proves a
+contract for every placement of its arguments. That specification
 carries the caller's locals as its ghost (`LocalsAt`), which is how a program
 reads its parameters again after a call; `holdsAt_of_triples_locals` gives each
 program `LocalsAt` of its parameters to start from. A proof is then:
@@ -246,6 +249,8 @@ condition one rule at a time.
 | [`World.lean`](World.lean) | Facts a world invariant provides to rules. `IntBinop W op f`: in every machine of `W`, sending `op` to two Integers is one step to `f x y`. `TopConst W n v`: `Object`'s constant `n` is `v` |
 | [`Worlds/HeapWorld.lean`](Worlds/HeapWorld.lean) | `HeapWorld H₀`: machines whose heap is `H₀`'s objects, then any others. An `IntBinop` or `TopConst` fact for it is one statement about the heap `H₀` |
 | [`ContractProofs.lean`](ContractProofs.lean) | What a contract proof imports: the registry, `derive_triple`, the bridge, the specifications and `#logic_uses` |
+| [`Worlds/ObjectArg.lean`](Worlds/ObjectArg.lean) | Object arguments at the first free ids, `LocalsAt` and its lemmas, and `field_reader_spec`, a field reader's specification from its entry |
+| [`Worlds/Placed.lean`](Worlds/Placed.lean) | Object arguments at any ids (`PlacedWorld`): dispatch on a receiver at a variable id (`invoke_ref_dispatch`, `ref_dispatch`), an argument's fields, and `entries_reader_spec`, a reader on several arguments whose ghost is the answer |
 | [`Worlds/ArrayArg.lean`](Worlds/ArrayArg.lean) | A typed contract's array argument, the first object after `H₀`'s, and specifications for `push`, a reader such as `last`, and `equal?` on it, each from one dispatch fact |
 | [`Worlds/Booted.lean`](Worlds/Booted.lean) | The booted core library's world, and its `IntBinop` facts for `+ - * < <= > >= ==`, each checked by one kernel evaluation of `invoke` (about four seconds for the eight) |
 | [`IntOps.lean`](IntOps.lean) | The comparison builtins' results, restated with `decide` |

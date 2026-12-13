@@ -46,13 +46,15 @@ to a concrete answer: `Heap.get` on `m₀`'s objects ++ unknown objects peels th
 Within that family the statement is general: the array's length and elements are
 unknown, and so is every other object.
 
-What it leaves out, said plainly: an argument somewhere other than the first free ids,
-one with a singleton class or other instance variables, two arguments that are the same
-object, and a program state other than "just after the definitions ran". An argument at
-any id cannot be had from a renaming lemma (runs from heaps that differ by a permutation
-of fresh ids agree up to that permutation), because no such lemma holds of the model:
+What it leaves out, said plainly: one argument with a singleton class or other instance
+variables, two arguments that are the same object, and a program state other than "just
+after the definitions ran". An argument somewhere other than the first free ids cannot
+be had from a renaming lemma (runs from heaps that differ by a permutation of fresh ids
+agree up to that permutation), because no such lemma holds of the model:
 `Object#inspect` writes an object's id into a String (`fakeAddr`), so a program can tell
-two placements apart.
+two placements apart. A contract's statement is instead stated for any placement of its
+arguments (`Placement.lean`), and proved for every fresh, distinct ids when its proof
+never needs to know them.
 -/
 
 namespace Books.Contracts.Denotation

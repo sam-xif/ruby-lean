@@ -192,12 +192,25 @@ How it differs from the statement above:
 - **The return type is a fact proved in Lean** (`denM τᵣ m' v`), not an `is_a?`
   check.
 
-The world is the program's machine after its definitions have run. Next comes
-one object per object argument, at the first free ids in argument order, read
-off the argument's type: an ordinary `Array` for an array, an ordinary instance
-of its class for an instance. Then come any objects at all. Where an argument is
-placed is a choice the statement makes; no renaming lemma could free it, since
-`Object#inspect` writes an object's id into a String. The array's length and elements, and every later object, are unknown,
+The world is the program's machine after its definitions have run. Next come
+any objects at all, among them one object per object argument, read off the
+argument's type: an ordinary `Array` for an array, an ordinary instance of its
+class for an instance. Where the arguments are is a parameter of the statement
+([`Placement.lean`](Placement.lean)). The header states the contract once,
+`StatementIn F`, for a family `F` of placements, and names two:
+
+| Statement | The arguments are | Proved by |
+|---|---|---|
+| `Statement` (`StatementIn FirstFree`) | at the first free ids, in argument order, then any objects | running the programs (`statement_of_world` states it with `world` and `slot`), or from the strong statement |
+| `StrongStatement` (`StatementIn Placement`) | at any fresh, distinct ids | the program logic, which never computes an id |
+
+`statement_of_strong` gives `Statement` from `StrongStatement`, and a contract
+proved the strong way records both (`contract_holds_everywhere` and
+`contract_holds`). The two differ because the model can observe an id:
+`Object#inspect` writes it into a String, so a contract that depends on that
+text holds at the first free ids and not at every placement, and no renaming
+lemma relates two placements. Reading an argument and comparing two by identity
+are decided by a placement's facts alone. The array's length and elements, and every later object, are unknown,
 yet the kernel still evaluates calls: the program's objects come first, so
 every read of a class, a method or an argument reduces. A proof turns
 `denM (.arrayOf .int)` into "the array holds some `ns : List Int`"
@@ -261,9 +274,11 @@ program's syntax and evaluates `m₀` only for a few facts, which the header sta
 ([`prover/world.py`](prover/world.py)): that no enumerator runs, the constant
 naming the method's owner, that calling the method enters its body, and what the
 builtins the programs call do (Integer operators, and Array methods on the first
-array argument). With object arguments it also states the world with them in it
-(`ObjWorld`), and a specification for each field-reading method (`def x = @x`)
-the programs call on them. The prover picks them from the programs and checks each with the
+array argument). With object arguments, and no array, it also states the world
+with them at a placement's ids (`ObjWorld P`), and a specification for each
+field-reading method (`def x = @x`) the programs call on them, from one dispatch
+fact per class with the receiver at any id; a proof from these proves the strong
+statement. The prover picks them from the programs and checks each with the
 kernel before writing it, leaving out any that fails, and writes them as one
 declaration, `world_dispatch`, since the kernel reduces `m₀` again in each
 declaration that needs it; the forms the rules take (`owner_const`,

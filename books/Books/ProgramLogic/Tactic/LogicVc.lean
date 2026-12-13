@@ -15,9 +15,11 @@ precondition, and what follows for every answer), an operator's `OperandsThen`
   machine (`LocalsAt.getLocal_eq`), through temporaries bound since (`&&`
   binds one), which keep `LocalsAt` (`LocalsAt.setLocal`);
 * for a call, it takes the caller's locals as the ghost when the specification
-  carries them (a field reader, `fields_reader_spec`), proves the precondition by
-  `simp` (the receiver is one of the objects, by `slot_inj`), and after the call
-  substitutes the answer the postcondition gives;
+  carries them (a field reader). With arguments at variable ids
+  (`entries_reader_spec`) the ghost also holds the answer, chosen by the entry
+  whose receiver unifies with the call's (`mem_pick`); at the first free ids
+  (`fields_reader_spec`) `simp` proves the receiver is one of the objects, by
+  `slot_inj`. After the call it substitutes the answer the postcondition gives;
 * it gives an operator's operands as the Integers they are;
 * at a branch (`Branches`) it continues in both cases, with the condition, as an
   Integer comparison, a hypothesis of each.
