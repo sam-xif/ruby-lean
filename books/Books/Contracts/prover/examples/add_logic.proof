@@ -85,7 +85,7 @@ theorem post_derivable (x r : Value) :
     rw [getLocal_of_frames hf' hs', getLocal_setLocal_ne _ _ (by decide),
       getLocal_of_frames hf hs, hx]
 
-theorem proof : Statement := by
+theorem proof : Statement := statement_of_world <| by
   intro xs x rest
   refine holdsAt_of_triples (HeapWorld.frameFree _) (rootClean_world [arrayObj xs] rest)
     (HeapWorld.world _ _ _) (ArrAt xs) (fun _ _ _ h => h) (ArrAtIn.world _ xs rest) True

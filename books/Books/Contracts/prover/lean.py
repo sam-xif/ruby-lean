@@ -424,6 +424,8 @@ theorem holds_of_statement (h : Statement) :
 TYPED_RESERVED = {
     "rest", "defs", "pre", "post", "call", "preProgram", "postProgram", "callProgram",
     "Statement", "world", "slot", "body", "grow", "bindIn", "finished", "finishes", "proof",
+    "argObjects", "StatementIn", "StrongStatement", "statement_of_strong", "statement_of_world",
+    "Placements", "Placement", "FirstFree",
 } | world.NAMES  # fmt: skip
 
 # How long the definitions may run, in transitions, to build the world.
@@ -462,7 +464,17 @@ def typed_header(contract: dict) -> Header:
         else f"returns({contract['returns']})"
     )
     binder = binders([*params, "rest"], [*types, "List RubyCore.Object"])
-    world = f"world m₀ [{', '.join(placed)}] rest"
+    onames, otypes = object_params(contract)
+    obj_binder = f" {binders(onames, otypes)}" if onames else ""
+    obj_apply = "".join(f" {n}" for n in onames)
+    world = f"world m₀ (argObjects{obj_apply}) rest"
+    forall_in = f"{binders(params, types)} " if params else ""
+    intro_names = "".join(f"{p} " for p in params)
+    in_args = placement_args(args, "Placements.arg P")
+    holds_rest = (
+        f"[{', '.join(t['arguments'])}] {t['returns']} call\n"
+        f"      {_strings(t['pre_params'])} pre {_strings(t['post_params'])} post"
+    )
 
     def defn(key: str, doc: str) -> str:
         return f"""/-- {doc}
@@ -543,14 +555,39 @@ def post : Expr := body {len(t["post_params"])} postProgram
 /-- The call. -/
 def call : Expr := body {len(contract["params"])} callProgram
 
-/-- **The contract.** For every array and integer argument, and any objects after them:
-    if the arguments have the `sig`'s types and the precondition accepts, the call
-    returns a value of the return type, and the postcondition, run in the machine the
-    call left, accepts. -/
-def Statement : Prop :=
-  ∀ {binder},
-    HoldsAt ({world}) [{", ".join(args)}] [{", ".join(t["arguments"])}] {t["returns"]} call
-      {_strings(t["pre_params"])} pre {_strings(t["post_params"])} post
+/-- The object arguments, in argument order, as the statement places them. -/
+abbrev argObjects{obj_binder} : List RubyCore.Object :=
+  [{", ".join(placed)}]
+
+/-- **The contract, wherever a family `F` of placements puts the object arguments**
+    (`Books/Contracts/Placement.lean`). For every array and integer argument, and
+    every placement `P` of the family: if the arguments have the `sig`'s types and
+    the precondition accepts, the call returns a value of the return type, and the
+    postcondition, run in the machine the call left, accepts. -/
+def StatementIn (F : Machine → List RubyCore.Object → Type) [Placements F] : Prop :=
+  ∀ {forall_in}(P : F m₀ (argObjects{obj_apply})),
+    HoldsAt (Placements.machine P) [{", ".join(in_args)}] {holds_rest}
+
+/-- **The contract**, with the object arguments at the first free ids after the
+    program's objects, in argument order, and any objects after them. -/
+abbrev Statement : Prop := StatementIn FirstFree
+
+/-- **The contract wherever the object arguments are**: at any fresh, distinct
+    ids. It does not hold when the contract depends on the ids themselves, which
+    `Object#inspect` writes into a String. -/
+abbrev StrongStatement : Prop := StatementIn Placement
+
+/-- The strong statement implies the statement: the first free ids are a placement. -/
+theorem statement_of_strong (h : StrongStatement) : Statement :=
+  fun {intro_names}P => h {intro_names}(Placements.place P)
+
+/-- `Statement` in the form a proof that runs the programs uses: the machine is
+    `world`, the arguments are `slot`s. -/
+theorem statement_of_world
+    (h : ∀ {binder},
+      HoldsAt ({world}) [{", ".join(args)}] {holds_rest.replace(chr(10), chr(10) + "  ")}) :
+    Statement :=
+  fun {intro_names}P => h {intro_names}P.rest
 """
     text += world_section(contract, text, f"end {module_name(name)}\n", terms)
     return Header(
@@ -625,6 +662,28 @@ def typed_params(contract: dict) -> tuple[list[str], list[str], list[str], list[
     return params, types, arrays, args, placed
 
 
+def object_params(contract: dict) -> tuple[list[str], list[str]]:
+    """The parameters `argObjects` takes, and their types: each object argument's
+    contents, in argument order (an instance's fields, an array's elements)."""
+    params, types, _, _, _ = typed_params(contract)
+    t = contract["typed"]
+    objects = {o["index"]: o for o in t.get("objects") or []}
+    kinds = {leaf["name"]: leaf["type"] for leaf in contract["leaves"]}
+    names, tys, k = [], [], 0
+    for i, p in enumerate(contract["params"]):
+        n = len(objects[i]["leaves"]) if i in objects else 1
+        if i in objects or kinds.get(p) == "IntArray":
+            names.extend(params[k : k + n])
+            tys.extend(types[k : k + n])
+        k += n
+    return names, tys
+
+
+def placement_args(args: list[str], arg: str) -> list[str]:
+    """The arguments with each object's `slot m₀ k` as `{arg} k`."""
+    return [re.sub(r"^slot m₀ (\d+)$", rf"{arg} \1", a) for a in args]
+
+
 def world_objects(contract: dict) -> list[world.Obj]:
     """A typed contract's object arguments, as the world's facts name them: each
     one's slot, class, and fields with the statement's parameter for each."""
@@ -646,13 +705,21 @@ def world_objects(contract: dict) -> list[world.Obj]:
     return out
 
 
+def placed_objects(contract: dict) -> list[world.Obj]:
+    """The object arguments the world's facts are about: all of them, at a placement's
+    ids, when no argument is an array, and none otherwise, since the array's facts
+    are about the first free id."""
+    _, _, arrays, _, _ = typed_params(contract)
+    return [] if arrays else world_objects(contract)
+
+
 def world_section(contract: dict, text: str, end: str, terms: dict[str, str]) -> str:
     """The facts about `m₀` a proof through the program logic needs, checked by the
     kernel (`world.py`); empty if none checks."""
     m0_def = f"def m₀ : Machine := finished {DEFINITIONS_FUEL} defs"
     section = world.generate(contract, text, end, m0_def, terms["defs"],
                              [v for k, v in terms.items() if k != "defs"],
-                             lambda t: lean(t, timeout=600), world_objects(contract))  # fmt: skip
+                             lambda t: lean(t, timeout=600), placed_objects(contract))  # fmt: skip
     return "\n" + section if section else ""
 
 
@@ -704,22 +771,45 @@ def _projs(n: int) -> str:
 SEPARATOR = "\n/-! ## The proof -/\n\n"
 
 
-def footer(h: Header, audit: str | None = None) -> str:
+STRONG = re.compile(r"^theorem proof : StrongStatement\b", re.MULTILINE)
+
+
+def strong(proof: str) -> bool:
+    """Whether `proof` proves a typed statement's strong form, `StrongStatement`."""
+    return bool(STRONG.search(proof))
+
+
+def footer(h: Header, audit: str | None = None, proof: str = "") -> str:
     """The acceptance check. With `audit` (the axiom line Lean printed), the file
     is the final one, and the audit is fixed with `#guard_msgs`. Without it, a
     typed statement's check also lists what the proof took from the program logic
-    (`#logic_uses`, `Books/ProgramLogic/Usage.lean`)."""
+    (`#logic_uses`, `Books/ProgramLogic/Usage.lean`). A proof of the strong
+    statement is recorded as that, `contract_holds_everywhere`, and the statement
+    follows from it."""
     root = f"_root_.{h.module}"
     check = f"#print axioms {root}.contract_holds"
     if audit:
         check = f"/-- info: {audit} -/\n#guard_msgs in\n{check}"
     elif h.typed:
         check += f"\n\n#logic_uses {root}.contract_holds"
+    if h.typed and strong(proof):
+        holds = (
+            f"/-- **It holds wherever its object arguments are.** -/\n"
+            f"theorem _root_.{h.module}.contract_holds_everywhere : {root}.StrongStatement :=\n"
+            f"  {root}.proof\n\n"
+            f"/-- **`{h.contract['owner']}.{h.contract['method']}` meets its contract.** -/\n"
+            f"theorem _root_.{h.module}.contract_holds : {root}.Statement :=\n"
+            f"  {root}.statement_of_strong {root}.proof"
+        )
+    else:
+        holds = (
+            f"/-- **`{h.contract['owner']}.{h.contract['method']}` meets its contract.** -/\n"
+            f"theorem _root_.{h.module}.contract_holds : {root}.Statement := {root}.proof"
+        )
     return f"""
 /-! ## The check -/
 
-/-- **`{h.contract["owner"]}.{h.contract["method"]}` meets its contract.** -/
-theorem _root_.{h.module}.contract_holds : {root}.Statement := {root}.proof
+{holds}
 
 {check}
 
@@ -1017,7 +1107,9 @@ class Session:
         if base is not None:
             # A quick check against the compiled modules first: most proofs that fail
             # fail here, without the header and the kept blocks run again.
-            rc, out = lean(self._file(base, proof + "\n" + footer(self.h), close=False), timeout)
+            rc, out = lean(
+                self._file(base, proof + "\n" + footer(self.h, proof=whole), close=False), timeout
+            )
             if _failed(rc, out):
                 return Outcome(False, out or f"lean exited with status {rc}"), whole
         outcome = check(self.h, whole, timeout)
@@ -1057,7 +1149,7 @@ def check(h: Header, proof: str, timeout: int = 900) -> Outcome:
     bad = forbidden(proof)
     if bad:
         return Outcome(False, f"the proof may not contain: {', '.join(bad)}")
-    rc, out = lean(h.text + SEPARATOR + proof + "\n" + footer(h), timeout)
+    rc, out = lean(h.text + SEPARATOR + proof + "\n" + footer(h, proof=proof), timeout)
     audit = axiom_line(h, out)
     if rc != 0 or re.search(r":\d+:\d+: error", out):
         return Outcome(False, out or f"lean exited with status {rc}")
@@ -1080,7 +1172,7 @@ def explore(h: Header, code: str, timeout: int = 600) -> str:
 
 
 def final_file(h: Header, proof: str, audit: str) -> str:
-    return h.text + SEPARATOR + proof.rstrip() + "\n" + footer(h, audit)
+    return h.text + SEPARATOR + proof.rstrip() + "\n" + footer(h, audit, proof)
 
 
 def dump(obj) -> str:

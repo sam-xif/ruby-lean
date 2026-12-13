@@ -62,7 +62,8 @@ TOOLS = [
         "name": "check_proof",
         "description": (
             "Submit a proof: Lean text, placed after the header and the kept blocks, that "
-            "defines `theorem proof : Statement`. Send only what is not kept already; the "
+            "defines `theorem proof : Statement` (or, for a typed statement, `StrongStatement`). "
+            "Send only what is not kept already; the "
             "recorded proof is the kept blocks followed by this text. The prover appends its own check "
             "(`contract_holds : Statement := proof` and an axiom audit) and elaborates the file. "
             "Returns `ACCEPTED` or Lean's messages. Only this accepts a proof."
@@ -159,7 +160,7 @@ The proof may not contain `sorry`, `admit`, `axiom`, `native_decide`,
 syntax, macros or elaborators; neither it nor `run_lean` code may mention `#eval`,
 `run_tac` and the like, `IO`, or the `Lean` namespace, since those can run
 programs. To watch a concrete run, use `#contract_trace k m`. You may define your own lemmas and definitions,
-but do not reuse the header's names (`pre`, `post`, `Statement`,
+but do not reuse the header's names (`pre`, `post`, `Statement`, `StrongStatement`,
 `holds_of_statement`) or `contract_holds`.
 
 If the contract is false, do not try to prove it: say so, with the arguments
@@ -279,10 +280,20 @@ The accepted proof:
 ## Contracts with an Array argument or result
 
 A contract whose `sig` has a `T::Array[Integer]` argument or result is stated
-differently: its header imports `Books.Contracts.Denotation`, and its `Statement`
-is `∀ (xs : Array Value) (x : Value) … (rest : List RubyCore.Object), HoldsAt …`.
-The arguments are values in a machine of the contract's world, not built by a
-program, and the postcondition runs in the machine the call left. The library:
+differently: its header imports `Books.Contracts.Denotation`, and states the
+contract once, `StatementIn F`, for a family `F` of placements of the object
+arguments (`Books/Contracts/Placement.lean`): `∀ (xs : Array Value) (x : Value) …
+(P : F m₀ (argObjects …)), HoldsAt (Placements.machine P) [Placements.arg P 0, x, …] …`.
+`Statement` is `StatementIn FirstFree`, the arguments at the first free ids, and
+`StrongStatement` is `StatementIn Placement`, the arguments at any fresh,
+distinct ids; `statement_of_strong` gives the first from the second. Prove
+either: `theorem proof : Statement`, or `theorem proof : StrongStatement` when the
+proof never needs to know an id, which a proof through the program logic does
+not. To prove `Statement` by running, start from `statement_of_world`, which
+states it with the machine `world m₀ (argObjects …) rest` and the arguments
+`slot m₀ i`. The arguments are values in a machine of the contract's world, not
+built by a program, and the postcondition runs in the machine the call left. The
+library:
 
 ```lean
 {denotation}
@@ -290,7 +301,8 @@ program, and the postcondition runs in the machine the call left. The library:
 
 The way to prove one:
 
-* `rintro` the arguments, `rest`, the `Typed` hypothesis (`⟨hxs, hx, -⟩`) and the
+* `theorem proof : Statement := statement_of_world <| by`, then `rintro` the
+  arguments, `rest`, the `Typed` hypothesis (`⟨hxs, hx, -⟩`) and the
   precondition's acceptance.
 * `obtain ⟨ns, rfl⟩ := den_int_array m₀ xs rest hxs` turns an array argument into
   `(ns.map Value.int).toArray` with `ns : List Int`; for an Integer argument
@@ -371,19 +383,19 @@ the precondition gives what the program needs. The way to prove a contract:
    compare a closed term that mentions `m₀` (`m₀.heap.objs.size` with
    `slot m₀ 0`, say): use the lemmas stated with `slot` (`arrElems_slot`).
 
-   With object arguments, the header says in its docstring which fields each
-   has, and its world section also gives `argObjects` and `ObjWorld v₁ … vₙ`,
-   the world with the objects in it, as a function of the statement's field
-   values: take `ObjWorld` as your invariant, with `HeapWorld.objects` for the
-   bridge. A fact of `W` carries over by `objWorld_sub` (`IntBinop.mono`,
-   `TopConst.mono`, `MethodEntry.mono`). `reader_x` specifies a field reader
-   `x` on every object argument with it: the receiver is one of them, the answer
-   is its field (`fieldAt`), and its ghost is the caller's locals, which it keeps
-   (`LocalsAt`). `logic_vc`, after `derive_triple`, does the routine part of a
+   With object arguments and no array, the header says in its docstring which
+   fields each has, and its world section gives `ObjWorld P`, the world with the
+   objects at the ids of a placement `P : Placement m₀ (argObjects v₁ … vₙ)`: take
+   it as your invariant, for any `P`, and prove `StrongStatement`, with
+   `PlacedWorld.of_placement P` for the bridge. A fact of `W` carries over by
+   `objWorld_sub P` (`IntBinop.mono`, `TopConst.mono`, `MethodEntry.mono`).
+   `reader_x P` specifies a field reader `x` on every object argument with it:
+   its ghost is the caller's locals, which it keeps (`LocalsAt`), and the answer,
+   the field of whichever argument the receiver is (`P.arg i`). `logic_vc`, after `derive_triple`, does the routine part of a
    verification condition: parameter reads, calls with such specifications,
    operands, and an Integer identity at the end; it returns what it cannot close.
    The arguments' types, from `Typed`, are facts about their fields:
-   `ivarOf_grown` reads one.
+   `P.ivarOf_arg` reads one.
 2. **The program's methods.** A method the call reaches gets a `Spec` from a
    derivation of its body, by `spec_of_body` (`Books/ProgramLogic/Method.lean`),
    or `spec_of_body_self`, whose body also knows `self` and `LocalsAt` of its

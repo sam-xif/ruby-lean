@@ -23,7 +23,7 @@ objects (`rest`), and for all arguments of the `sig`'s types, `HoldsAt`. The pro
 -/
 namespace Books.Contracts.Proved.ArithClamp
 open RubyCore RubyCore.Interp Books Books.Contracts Books.Contracts.Denotation
-open Checker.Soundness (denM arrElems?)
+open Checker.Soundness (denM arrElems? isIntV ivarOf denSpineFrom)
 open Books.Contracts.MachineTerm (classPayload)
 open Books.ProgramLogic
 
@@ -1800,14 +1800,41 @@ def post : Expr := body 4 postProgram
 /-- The call. -/
 def call : Expr := body 3 callProgram
 
-/-- **The contract.** For every array and integer argument, and any objects after them:
-    if the arguments have the `sig`'s types and the precondition accepts, the call
-    returns a value of the return type, and the postcondition, run in the machine the
-    call left, accepts. -/
-def Statement : Prop :=
-  ∀ (x lo hi : Value) (rest : List RubyCore.Object),
-    HoldsAt (world m₀ [] rest) [x, lo, hi] [.int, .int, .int] .int call
+/-- The object arguments, in argument order, as the statement places them. -/
+abbrev argObjects : List RubyCore.Object :=
+  []
+
+/-- **The contract, wherever a family `F` of placements puts the object arguments**
+    (`Books/Contracts/Placement.lean`). For every array and integer argument, and
+    every placement `P` of the family: if the arguments have the `sig`'s types and
+    the precondition accepts, the call returns a value of the return type, and the
+    postcondition, run in the machine the call left, accepts. -/
+def StatementIn (F : Machine → List RubyCore.Object → Type) [Placements F] : Prop :=
+  ∀ (x lo hi : Value) (P : F m₀ (argObjects)),
+    HoldsAt (Placements.machine P) [x, lo, hi] [.int, .int, .int] .int call
       ["_x", "lo", "hi"] pre ["x", "lo", "hi", "r"] post
+
+/-- **The contract**, with the object arguments at the first free ids after the
+    program's objects, in argument order, and any objects after them. -/
+abbrev Statement : Prop := StatementIn FirstFree
+
+/-- **The contract wherever the object arguments are**: at any fresh, distinct
+    ids. It does not hold when the contract depends on the ids themselves, which
+    `Object#inspect` writes into a String. -/
+abbrev StrongStatement : Prop := StatementIn Placement
+
+/-- The strong statement implies the statement: the first free ids are a placement. -/
+theorem statement_of_strong (h : StrongStatement) : Statement :=
+  fun x lo hi P => h x lo hi (Placements.place P)
+
+/-- `Statement` in the form a proof that runs the programs uses: the machine is
+    `world`, the arguments are `slot`s. -/
+theorem statement_of_world
+    (h : ∀ (x lo hi : Value) (rest : List RubyCore.Object),
+      HoldsAt (world m₀ (argObjects) rest) [x, lo, hi] [.int, .int, .int] .int call
+        ["_x", "lo", "hi"] pre ["x", "lo", "hi", "r"] post) :
+    Statement :=
+  fun x lo hi P => h x lo hi P.rest
 
 /-! ## The world's facts
 
@@ -1880,6 +1907,11 @@ theorem rootClean_world (args rest : List RubyCore.Object) :
     Checker.Soundness.RootClean (world m₀ args rest) :=
   RootClean.world (Checker.Soundness.rootCleanB_sound world_dispatch.1) args rest
 
+/-- Nor in any machine a placement gives. -/
+theorem rootClean_grow (extra : List RubyCore.Object) :
+    Checker.Soundness.RootClean (grow m₀ extra) :=
+  RootClean.grow (Checker.Soundness.rootCleanB_sound world_dispatch.1) extra
+
 /-- The constant `Arith` names the method's owner. -/
 theorem owner_const : TopConst W "Arith" ownerV := TopConst.of_grownHeap world_dispatch.2.1
 
@@ -1905,96 +1937,98 @@ theorem int_eq : IntBinop W "==" eqV :=
 
 /-! ## The proof -/
 
-open Checker.Soundness (isIntV)
+/-! The standard proof, written by the prover (`prover/skeleton.py`). -/
 
-/-! The header's world section gives `W`, `ownerV` (the module `Arith`),
-`methBody`, `owner_const`, `method_entry`, `rootClean_world` and the Integer
-comparisons `int_lt`, `int_gt`, `int_le` and `int_eq`. -/
+/-- The world of the proof, at the statement's Integers. -/
+abbrev IW (x lo hi : Int) : Assn := W
 
-/-! ## `Arith.clamp` -/
+/-- What the method answers. -/
+def result (x lo hi : Int) : Value := .int (if (x < lo) then lo else (if (x > hi) then hi else x))
 
-/-- What `clamp` needs: its arguments are the integers `g`, and `lo ≤ hi`. -/
-def ClampPre (g : Int × Int × Int) (args : List Value) : Assn := fun _ =>
-  args = [.int g.1, .int g.2.1, .int g.2.2] ∧ g.2.1 ≤ g.2.2
+/-- What the precondition program establishes. -/
+def Pin (x lo hi : Int) : Prop := (lo ≤ hi)
 
-/-- What it gives: an integer between `lo` and `hi`, which is `x` if `x` is. -/
-def ClampPost (g : Int × Int × Int) (_ : List Value) : Post := fun v _ =>
-  ∃ r, v = .int r ∧ g.2.1 ≤ r ∧ r ≤ g.2.2 ∧ (r = g.1 ∨ g.1 < g.2.1 ∨ g.1 > g.2.2)
-
-theorem clamp_body (g : Int × Int × Int) (args : List Value) :
-    Derivable registry W (fun m => Entered ["x", "lo", "hi"] args m ∧ ClampPre g args m)
-      methBody (ClampPost g args) := by
+theorem method_body (x lo hi : Int) (args : List Value) :
+    Derivable registry (IW x lo hi)
+      (fun m => Entered ["x", "lo", "hi"] args m ∧ LocalsAt (["x", "lo", "hi"].zip args) m ∧
+        m.currentFrame.self = ownerV ∧ args = [.int x, .int lo, .int hi] ∧ Pin x lo hi) methBody
+      (fun v _ => v = result x lo hi) := by
   have := int_lt
   have := int_gt
-  derive_triple
-  rintro m ⟨⟨-, hb⟩, rfl, hle⟩
-  obtain ⟨hx, hlo, hhi, -⟩ := hb
-  simp [triple_simp, ClampPost, hx, hlo, hhi]
-  omega
-
-theorem clamp_spec : Spec W "clamp" (Int × Int × Int)
-    (fun g v args m => v = ownerV ∧ ClampPre g args m) (fun g _ args => ClampPost g args) :=
-  spec_of_body (HeapWorld.frameFree _) (fun _ _ _ _ _ h => h) (fun _ _ _ _ _ _ h => h)
-    (by decide) method_entry (fun _ _ _ h => by rw [h.1]; rfl)
-    (fun g args => (clamp_body g args).sound)
-
-/-! ## The contract's programs -/
-
-theorem pre_derivable (a b c : Int) :
-    Derivable registry W (fun m => Entered ["_x", "lo", "hi"] [.int a, .int b, .int c] m ∧ True)
-      pre (fun v _ => v.truthy = true → b ≤ c) := by
-  have := int_le
-  simp only [pre, preProgram, body, List.drop]
-  derive_triple
-  rintro m ⟨⟨-, -, hlo, hhi, -⟩, -⟩
-  simp [triple_simp, hlo, hhi]
-
-theorem call_derivable (a b c : Int) (hle : b ≤ c) :
-    Derivable registry W
-      (fun m => TopLevel m ∧ Entered (argNames 3) [.int a, .int b, .int c] m ∧ True)
-      call (ClampPost (a, b, c) []) := by
-  have := owner_const
-  have := clamp_spec
-  simp only [call, callProgram, body, List.drop]
-  derive_triple
-  rintro m ⟨htop, ⟨-, ha, hb, hc, -⟩, -⟩
-  refine ⟨htop, (a, b, c), ⟨rfl, ?_, hle⟩, fun _ _ _ h => h⟩
-  simp only [List.cons.injEq, and_true]
-  exact ⟨ha, hb, hc⟩
-
-theorem post_derivable (a b c : Int) (v : Value) :
-    Derivable registry W
-      (fun m => Entered ["x", "lo", "hi", "r"] [.int a, .int b, .int c, v] m ∧
-        ClampPost (a, b, c) [] v m)
-      post (fun w _ => w.truthy = true) := by
   have := int_le
   have := int_eq
+  derive_triple
+  all_goals (simp only [result, Pin] at *; logic_vc)
+
+theorem method_spec (x lo hi : Int) :
+    Spec (IW x lo hi) "clamp" Unit
+      (fun _ v args _ => v = ownerV ∧ args = [.int x, .int lo, .int hi] ∧ Pin x lo hi)
+      (fun _ _ _ w _ => w = result x lo hi) :=
+  spec_of_body_self (HeapWorld.frameFree _) (fun _ _ _ _ _ h => h) (fun _ _ _ _ _ _ h => h)
+    (by decide) (method_entry)
+    (fun _ _ _ h => by rw [h.1]; rfl) (fun _ args => (method_body x lo hi args).sound)
+
+theorem pre_triple (x lo hi : Int) :
+    Derivable registry (IW x lo hi)
+      (fun m => Entered ["_x", "lo", "hi"] [.int x, .int lo, .int hi] m ∧ LocalsAt (["_x", "lo", "hi"].zip [.int x, .int lo, .int hi]) m ∧ True) pre
+      (fun v _ => v.truthy = true → Pin x lo hi) := by
   have := int_lt
   have := int_gt
-  simp only [post, postProgram, body, List.drop]
-  derive_triple using HeapWorld.setLocal
-  rintro m ⟨⟨hready, hx, hlo, hhi, hr, -⟩, r, rfl, h1, h2, h3⟩
-  simp only at h1 h2 h3
-  simp [triple_simp, hready, hx, hlo, hhi, hr]
-  omega
+  have := int_le
+  have := int_eq
+  simp only [pre, preProgram, body, List.drop, Pin]
+  derive_triple
+  all_goals logic_vc
 
-theorem proof : Statement := by
-  intro x lo hi rest ht
-  obtain ⟨hx, hlo, hhi, -⟩ := id ht
-  obtain ⟨a, rfl⟩ : ∃ a, x = .int a := by cases x <;> simp_all [denM, isIntV]
-  obtain ⟨b, rfl⟩ : ∃ b, lo = .int b := by cases lo <;> simp_all [denM, isIntV]
-  obtain ⟨c, rfl⟩ : ∃ c, hi = .int c := by cases hi <;> simp_all [denM, isIntV]
-  exact holdsAt_of_triples (HeapWorld.frameFree _)
-    (rootClean_world [] rest)
-    (HeapWorld.world _ _ _) (fun _ => True) (fun _ _ _ h => h) trivial (b ≤ c)
-    (ClampPost (a, b, c) []) (fun _ _ _ _ h => h) (by decide) (by decide) (by simp only [List.length]; decide)
-    (fun _ => (pre_derivable a b c).sound) (fun _ hle => (call_derivable a b c hle).sound)
-    (fun _ v ⟨r, hv, _⟩ => hv ▸ den_int r) (fun v => (post_derivable a b c v).sound) ht
+theorem call_triple (x lo hi : Int) (hpin : Pin x lo hi) :
+    Derivable registry (IW x lo hi)
+      (fun m => TopLevel m ∧ Entered (argNames 3) [.int x, .int lo, .int hi] m ∧
+        LocalsAt ((argNames 3).zip [.int x, .int lo, .int hi]) m ∧ True)
+      call (fun v _ => v = result x lo hi ∧ Pin x lo hi) := by
+  have := owner_const
+  have := method_spec x lo hi
+  simp only [call, callProgram, body, List.drop, show argNames 3 = ["__contract_a0", "__contract_a1", "__contract_a2"] from rfl]
+  derive_triple
+  all_goals logic_vc
+
+theorem post_triple (x lo hi : Int) (v : Value) :
+    Derivable registry (IW x lo hi)
+      (fun m => Entered ["x", "lo", "hi", "r"] ([.int x, .int lo, .int hi] ++ [v]) m ∧
+        LocalsAt (["x", "lo", "hi", "r"].zip ([.int x, .int lo, .int hi] ++ [v])) m ∧ v = result x lo hi ∧ Pin x lo hi)
+      post (fun w _ => w.truthy = true) := by
+  have := int_lt
+  have := int_gt
+  have := int_le
+  have := int_eq
+  simp only [post, postProgram, body, List.drop, List.cons_append, List.nil_append]
+  derive_triple
+  all_goals (simp only [result, Pin] at *; logic_vc)
+
+theorem proof : StrongStatement := by
+  intro x lo hi P ht
+  have hw : W (idle P.machine) := (PlacedWorld.of_placement P).1
+  have ht' := ht
+  simp only [Placements.machine_placement, Placements.arg_placement, Typed, denM] at ht'
+  obtain ⟨x, rfl⟩ : ∃ i, x = .int i := by cases x <;> simp_all [isIntV]
+  obtain ⟨lo, rfl⟩ : ∃ i, lo = .int i := by cases lo <;> simp_all [isIntV]
+  obtain ⟨hi, rfl⟩ : ∃ i, hi = .int i := by cases hi <;> simp_all [isIntV]
+  exact holdsAt_of_triples_locals (HeapWorld.frameFree _) (rootClean_grow _) hw
+    (fun _ => True) (fun _ _ _ h => h) trivial (Pin x lo hi) (fun v _ => v = result x lo hi ∧ Pin x lo hi)
+    (fun _ _ _ _ h => h) (by decide) (by decide) (by simp only [List.length]; decide)
+    (fun _ => (pre_triple x lo hi).sound)
+    (fun _ hpin => (call_triple x lo hi hpin).sound)
+    (fun _ v hv => hv.1 ▸ den_int _)
+    (fun v => (post_triple x lo hi v).sound) ht
 
 /-! ## The check -/
 
+/-- **It holds wherever its object arguments are.** -/
+theorem _root_.Books.Contracts.Proved.ArithClamp.contract_holds_everywhere : _root_.Books.Contracts.Proved.ArithClamp.StrongStatement :=
+  _root_.Books.Contracts.Proved.ArithClamp.proof
+
 /-- **`Arith.clamp` meets its contract.** -/
-theorem _root_.Books.Contracts.Proved.ArithClamp.contract_holds : _root_.Books.Contracts.Proved.ArithClamp.Statement := _root_.Books.Contracts.Proved.ArithClamp.proof
+theorem _root_.Books.Contracts.Proved.ArithClamp.contract_holds : _root_.Books.Contracts.Proved.ArithClamp.Statement :=
+  _root_.Books.Contracts.Proved.ArithClamp.statement_of_strong _root_.Books.Contracts.Proved.ArithClamp.proof
 
 /-- info: 'Books.Contracts.Proved.ArithClamp.contract_holds' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in

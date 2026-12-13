@@ -15,13 +15,15 @@ Which facts to state is read from the programs: an operator or an Array method
 named in one of them. A candidate the kernel does not confirm is left out, so a
 header always compiles; every fact is checked before it is written.
 
-A contract with object arguments (`types.py`) also gets them: `argObjects`, the
-objects the statement places, as a function of their fields'
-values, and `ObjWorld`, the world with them in it (`Worlds/ObjectArg.lean`). For
-each method the programs call that one of the objects' classes defines as a
-field read (`def x = @x`), one dispatch fact per object that has it joins
-`world_dispatch`, and `reader_x` specifies the method on all of them at once:
-its ghost is which argument, and the caller's locals.
+A contract with object arguments (`types.py`), and no array argument, also gets
+`ObjWorld P`: the world with the objects the statement places (`argObjects`, in
+the statement) at the ids of a placement `P` (`Books/Contracts/Placement.lean`,
+`Worlds/Placed.lean`). For each method the programs call that one of the objects'
+classes defines as a field read (`def x = @x`), one dispatch fact for the class,
+with the receiver at any id, joins `world_dispatch`, and `reader_x` specifies the
+method on every argument of the class at once: its ghost is the caller's locals
+and which argument, as the argument's field value. Nothing in these facts names
+an id, so a proof from them proves the strong statement.
 """
 
 from __future__ import annotations
@@ -35,7 +37,7 @@ NAMES = {
     "W", "ownerV", "methDef", "methBody", "world_dispatch", "rootClean_world", "owner_const",
     "method_entry", "int_add", "int_sub", "int_mul", "int_lt", "int_gt", "int_le", "int_ge",
     "int_eq", "push_spec", "last_spec", "first_spec", "size_spec", "length_spec",
-    "empty_spec", "equal_spec", "argObjects", "ObjWorld", "objWorld_sub", "instMeth",
+    "empty_spec", "equal_spec", "ObjWorld", "objWorld_sub", "instMeth", "rootClean_grow",
 }  # fmt: skip
 
 SITE = "intro m site; cases site <;> intros <;> kernel_rfl"
@@ -101,7 +103,12 @@ def root_clean() -> Fact:
             f"""/-- No enumerator runs in `m₀`, nor in any machine of the world. -/
 theorem rootClean_world (args rest : List RubyCore.Object) :
     Checker.Soundness.RootClean (world m₀ args rest) :=
-  RootClean.world (Checker.Soundness.rootCleanB_sound {ref}) args rest"""
+  RootClean.world (Checker.Soundness.rootCleanB_sound {ref}) args rest
+
+/-- Nor in any machine a placement gives. -/
+theorem rootClean_grow (extra : List RubyCore.Object) :
+    Checker.Soundness.RootClean (grow m₀ extra) :=
+  RootClean.grow (Checker.Soundness.rootCleanB_sound {ref}) extra"""
         ),
     )
 
@@ -238,48 +245,45 @@ def obj_vals(objs: list[Obj]) -> list[str]:
     return [v for o in objs for _, v in o.fields]
 
 
-def obj_heap(objs: list[Obj]) -> str:
-    return (
-        f"{{ m with heap := grownHeap m₀.heap (argObjects {' '.join(obj_vals(objs))} ++ extra) }}"
-    )
-
-
-def obj_entry(objs: list[Obj], o: Obj, meth: str, ivar: str) -> Fact:
-    """Calling the field reader `meth` on object argument `o` enters its body."""
+def placement(objs: list[Obj]) -> str:
+    """A placement of the object arguments, whose fields' values are implicit."""
     vals = " ".join(obj_vals(objs))
-    heap = obj_heap(objs)
+    return f"{{{vals} : Value}} (P : Placement m₀ (argObjects {vals}))"
+
+
+def class_entry(cls: str, meth: str, ivar: str) -> Fact:
+    """Calling the field reader `meth` on an ordinary instance of `cls`, at any id,
+    enters its body."""
     statement = (
-        f"∀ (m : Machine) (site : SendSite) ({vals} : Value) (extra : List RubyCore.Object),\n"
-        f'      Interp.invoke {heap} (slot m₀ {o.slot}) site "{meth}" [] none [] =\n'
-        f"        .next (enter {heap}\n"
-        f'          (methodFrame (slot m₀ {o.slot}) "{meth}" (instMeth "{o.cls}" "{meth}") [] [])'
+        "∀ (m : Machine) (site : SendSite) (extra : List RubyCore.Object) (o : ObjId),\n"
+        f'      OfClass (grownHeap m₀.heap extra) o (classIdOf m₀ "{cls}") →\n'
+        f'      Interp.invoke {HEAP} (.ref o) site "{meth}" [] none [] =\n'
+        f"        .next (enter {HEAP}\n"
+        f'          (methodFrame (.ref o) "{meth}" (instMeth "{cls}" "{meth}") [] [])'
         f' (.var .ivar "{ivar}"))'
     )
-    return Fact(statement, SITE, lambda ref: "")
+    return Fact(statement, "ref_dispatch", lambda ref: "")
 
 
 def reader_spec(objs: list[Obj], meth: str, cases: list[tuple[Obj, str, str]]) -> str:
-    """`reader_meth`, from the entry facts at `cases` (object, ivar, reference)."""
-    vals = " ".join(obj_vals(objs))
-    table = ", ".join(f"(slot m₀ {o.slot}, {dict(o.fields)[iv]})" for o, iv, _ in cases)
-    keys = ", ".join(f"slot m₀ {o.slot}" for o, _, _ in cases)
-    pats = " | ".join("⟨rfl, hv⟩" for _ in cases)
+    """`reader_meth`, from the class facts at `cases` (object, ivar, reference)."""
+    table = ", ".join(f"(P.arg {o.slot}, {dict(o.fields)[iv]})" for o, iv, _ in cases)
+    pats = " | ".join("⟨rfl, rfl⟩" for _ in cases)
     arms = "\n".join(
-        f"""    · subst v
-      exact field_reader_spec (HeapWorld.frameFree _)
-        (MethodEntry.of_objects (instMeth "{o.cls}" "{meth}") fun m site args extra hlen => by
-          match args, hlen with | [], _ => exact {ref} m site {vals} extra)
-        (fun m hw => by rw [slot, ivarOf_grown hw (by simp)]; rfl)"""
+        f"""    · exact field_reader_spec (PlacedWorld.frameFree _ _)
+        (MethodEntry.of_class (instMeth "{o.cls}" "{meth}") {ref}
+          fun m hw => P.ofClass_arg hw (i := {o.slot}) (by simp) rfl rfl rfl)
+        (fun m hw => (P.ivarOf_arg hw (i := {o.slot}) (by simp) _).trans rfl)"""
         for o, _, ref in cases
     )
-    return f"""/-- `{meth}`, a field read, on any object argument that has it: the receiver is
-    one of them, and the answer is its field (`fieldAt`). The ghost is the caller's
-    locals, which the call keeps. -/
-theorem reader_{ident(meth)} ({vals} : Value) :
-    Spec (ObjWorld {vals}) "{meth}" (List (String × Value))
-      (fun L s args m => s ∈ [{keys}] ∧ args = [] ∧ LocalsAt L m)
-      (fun L s _ w m => w = fieldAt [{table}] s ∧ LocalsAt L m) :=
-  fields_reader_spec [{table}] (by simp) fun r v h => by
+    return f"""/-- `{meth}`, a field read, on any object argument that has it. The ghost is the
+    caller's locals, which the call keeps, and the answer: the receiver's field,
+    whichever argument it is. -/
+theorem reader_{ident(meth)} {placement(objs)} :
+    Spec (ObjWorld P) "{meth}" (List (String × Value) × Value)
+      (fun g s args m => (s, g.2) ∈ [{table}] ∧ args = [] ∧ LocalsAt g.1 m)
+      (fun g _ _ w m => w = g.2 ∧ LocalsAt g.1 m) :=
+  entries_reader_spec _ fun r v h => by
     simp only [List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at h
     rcases h with {pats}
 {arms}"""
@@ -315,12 +319,13 @@ def candidates(contract: dict, texts: list[str], body: str | None,
         facts += [reader(m) for m in READERS if named(texts, m)]
         if named(texts, "equal?"):
             facts.append(equal_self())
-    for o in objs or []:
-        for (cls, meth), ivar in sorted((readers or {}).items()):
-            if cls == o.cls and named(texts, meth) and ivar in dict(o.fields):
-                f = obj_entry(objs, o, meth, ivar)
-                f.reader = (meth, o, ivar)  # type: ignore[attr-defined]
-                facts.append(f)
+    classes = {o.cls for o in objs or []}
+    for (cls, meth), ivar in sorted((readers or {}).items()):
+        has = any(o.cls == cls and ivar in dict(o.fields) for o in objs or [])
+        if cls in classes and has and named(texts, meth):
+            f = class_entry(cls, meth, ivar)
+            f.reader = (cls, meth, ivar)  # type: ignore[attr-defined]
+            facts.append(f)
     return facts
 
 
@@ -333,22 +338,16 @@ abbrev W : Assn := HeapWorld m₀.heap
 """
     if objs:
         vals = " ".join(obj_vals(objs))
-        placed = ",\n   ".join(
-            f'instObj (classIdOf m₀ "{o.cls}") [{", ".join(f"({chr(34)}{iv}{chr(34)}, {v})" for iv, v in reversed(o.fields))}]'
-            for o in objs
-        )
         text += f"""
-/-- The object arguments, as the statement places them, with their fields' values. -/
-abbrev argObjects ({vals} : Value) : List RubyCore.Object :=
-  [{placed}]
-
-/-- The world with the object arguments: `m₀`'s objects, then them, then any others.
-    A proof about the object arguments takes it as its invariant. -/
-abbrev ObjWorld ({vals} : Value) : Assn := HeapWorld (grownHeap m₀.heap (argObjects {vals}))
+/-- The world with the object arguments at the ids of a placement `P`: `m₀`'s
+    objects, then any others, among them each argument at its id. A proof about the
+    object arguments takes it as its invariant, for any `P`. -/
+abbrev ObjWorld {placement(objs)} : Assn :=
+  PlacedWorld m₀.heap (P.ids.zip (argObjects {vals}))
 
 /-- A fact of `W` holds in `ObjWorld` (`TopConst.mono`, `IntBinop.mono`, `MethodEntry.mono`). -/
-theorem objWorld_sub ({vals} : Value) : ∀ m, ObjWorld {vals} m → W m :=
-  fun _ h => HeapWorld.of_grown h
+theorem objWorld_sub {placement(objs)} : ∀ m, ObjWorld P m → W m :=
+  PlacedWorld.sub
 
 /-- The instance method `n` of class `k`, as the definitions left it. -/
 def instMeth (k n : String) : MethodDef :=
@@ -391,8 +390,12 @@ def block(contract: dict, body: str | None, facts: list[Fact],
     by_meth: dict[str, list[tuple[Obj, str, str]]] = {}
     for f, r in zip(facts, refs, strict=True):
         if getattr(f, "reader", None):
-            meth, o, ivar = f.reader  # type: ignore[attr-defined]
-            by_meth.setdefault(meth, []).append((o, ivar, r))
+            cls, meth, ivar = f.reader  # type: ignore[attr-defined]
+            for o in objs or []:
+                if o.cls == cls and ivar in dict(o.fields):
+                    by_meth.setdefault(meth, []).append((o, ivar, r))
+    for cases in by_meth.values():
+        cases.sort(key=lambda c: c[0].slot)
     for meth, cases in by_meth.items():
         instances += "\n\n" + reader_spec(objs or [], meth, cases)
     return f"""/-! ## The world's facts

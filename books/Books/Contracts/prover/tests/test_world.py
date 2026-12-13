@@ -42,7 +42,7 @@ def test_paths_and_the_block():
         "world_dispatch.1", "world_dispatch.2.1", "world_dispatch.2.2"]  # fmt: skip
     facts = world.candidates(contract(), ['"push"'], BODY)
     text = world.block(contract(), BODY, facts)
-    assert names(text) == ["world_dispatch", "rootClean_world", "owner_const", "method_entry",
+    assert names(text) == ["world_dispatch", "rootClean_world", "rootClean_grow", "owner_const", "method_entry",
                            "push_spec"]  # fmt: skip
     assert "def methBody : Expr :=\n  RubyCore.Expr.send\n" in text
     assert "push_spec_of world_dispatch.2.2.2" in text
@@ -95,7 +95,7 @@ def generate(fake, texts=('"push" "last"',)):
 def test_every_candidate_checks():
     fake = FakeLean()
     text = generate(fake)
-    assert names(text) == ["world_dispatch", "rootClean_world", "owner_const", "method_entry",
+    assert names(text) == ["world_dispatch", "rootClean_world", "rootClean_grow", "owner_const", "method_entry",
                            "push_spec", "last_spec"]  # fmt: skip
     assert len(fake.files) == 2
     assert fake.files[1].startswith("HEADER\n\n/-! ## The world's facts")
@@ -104,7 +104,7 @@ def test_every_candidate_checks():
 def test_a_candidate_that_fails_is_left_out():
     fake = FakeLean('"last" [] none [] =')
     text = generate(fake)
-    assert names(text) == ["world_dispatch", "rootClean_world", "owner_const", "method_entry",
+    assert names(text) == ["world_dispatch", "rootClean_world", "rootClean_grow", "owner_const", "method_entry",
                            "push_spec"]  # fmt: skip
     # The probe, the whole block, the candidates alone, and the block again.
     assert len(fake.files) == 4
@@ -155,18 +155,21 @@ def test_the_probe_asks_about_the_objects_methods():
 def test_object_facts():
     facts = world.candidates(dot_contract(), [DOT_BODY], DOT_BODY, READERS_FOUND, OBJS)
     entries = [f for f in facts if getattr(f, "reader", None)]
-    # `x` is called, on each Point; `y` is not.
-    assert [(f.reader[0], f.reader[1].slot) for f in entries] == [("x", 0), ("x", 1)]
-    assert "(p_x p_y q_x q_y : Value)" in entries[0].statement
-    assert '(slot m₀ 1) site "x" []' in entries[1].statement
+    # `x` is called, and both arguments are Points: one fact for the class, with
+    # the receiver at any id. `y` is not called.
+    assert [f.reader for f in entries] == [("Point", "x", "@x")]
+    assert 'OfClass (grownHeap m₀.heap extra) o (classIdOf m₀ "Point") →' in entries[0].statement
+    assert '(.ref o) site "x" []' in entries[0].statement
+    assert entries[0].tactic == "ref_dispatch"
     text = world.block(dot_contract(), DOT_BODY, facts, OBJS)
-    assert "abbrev argObjects (p_x p_y q_x q_y : Value) : List RubyCore.Object :=" in text
-    assert '[instObj (classIdOf m₀ "Point") [("@y", p_y), ("@x", p_x)],' in text
-    assert "abbrev ObjWorld (p_x p_y q_x q_y : Value) : Assn" in text
-    assert "theorem reader_x (p_x p_y q_x q_y : Value) :" in text
-    assert "w = fieldAt [(slot m₀ 0, p_x), (slot m₀ 1, q_x)] s" in text
-    assert "s ∈ [slot m₀ 0, slot m₀ 1]" in text
-    assert "fields_reader_spec [(slot m₀ 0, p_x), (slot m₀ 1, q_x)]" in text
+    placement = "{p_x p_y q_x q_y : Value} (P : Placement m₀ (argObjects p_x p_y q_x q_y))"
+    assert f"abbrev ObjWorld {placement} : Assn :=" in text
+    assert "PlacedWorld m₀.heap (P.ids.zip (argObjects p_x p_y q_x q_y))" in text
+    assert f"theorem reader_x {placement} :" in text
+    assert "(s, g.2) ∈ [(P.arg 0, p_x), (P.arg 1, q_x)]" in text
+    assert "P.ofClass_arg hw (i := 1) (by simp) rfl rfl rfl" in text
+    assert "argObjects (" not in text  # the statement defines it
+    assert "slot m₀" not in text
     assert "reader_y" not in text
 
 

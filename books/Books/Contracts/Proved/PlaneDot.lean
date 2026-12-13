@@ -33,7 +33,7 @@ when nothing in the program writes an instance variable after `initialize`.
 -/
 namespace Books.Contracts.Proved.PlaneDot
 open RubyCore RubyCore.Interp Books Books.Contracts Books.Contracts.Denotation
-open Checker.Soundness (denM arrElems?)
+open Checker.Soundness (denM arrElems? isIntV ivarOf denSpineFrom)
 open Books.Contracts.MachineTerm (classPayload)
 open Books.ProgramLogic
 
@@ -635,14 +635,41 @@ def post : Expr := body 3 postProgram
 /-- The call. -/
 def call : Expr := body 2 callProgram
 
-/-- **The contract.** For every array and integer argument, and any objects after them:
-    if the arguments have the `sig`'s types and the precondition accepts, the call
-    returns a value of the return type, and the postcondition, run in the machine the
-    call left, accepts. -/
-def Statement : Prop :=
-  ∀ (p_x p_y q_x q_y : Value) (rest : List RubyCore.Object),
-    HoldsAt (world m₀ [instObj (classIdOf m₀ "Point") [("@y", p_y), ("@x", p_x)], instObj (classIdOf m₀ "Point") [("@y", q_y), ("@x", q_x)]] rest) [slot m₀ 0, slot m₀ 1] [(.inst "Point" (Checker.Ty.ivarCons "@x" (Checker.Ty.int) (Checker.Ty.ivarCons "@y" (Checker.Ty.int) (Checker.Ty.ivar0)))), (.inst "Point" (Checker.Ty.ivarCons "@x" (Checker.Ty.int) (Checker.Ty.ivarCons "@y" (Checker.Ty.int) (Checker.Ty.ivar0))))] .int call
+/-- The object arguments, in argument order, as the statement places them. -/
+abbrev argObjects (p_x p_y q_x q_y : Value) : List RubyCore.Object :=
+  [instObj (classIdOf m₀ "Point") [("@y", p_y), ("@x", p_x)], instObj (classIdOf m₀ "Point") [("@y", q_y), ("@x", q_x)]]
+
+/-- **The contract, wherever a family `F` of placements puts the object arguments**
+    (`Books/Contracts/Placement.lean`). For every array and integer argument, and
+    every placement `P` of the family: if the arguments have the `sig`'s types and
+    the precondition accepts, the call returns a value of the return type, and the
+    postcondition, run in the machine the call left, accepts. -/
+def StatementIn (F : Machine → List RubyCore.Object → Type) [Placements F] : Prop :=
+  ∀ (p_x p_y q_x q_y : Value) (P : F m₀ (argObjects p_x p_y q_x q_y)),
+    HoldsAt (Placements.machine P) [Placements.arg P 0, Placements.arg P 1] [(.inst "Point" (Checker.Ty.ivarCons "@x" (Checker.Ty.int) (Checker.Ty.ivarCons "@y" (Checker.Ty.int) (Checker.Ty.ivar0)))), (.inst "Point" (Checker.Ty.ivarCons "@x" (Checker.Ty.int) (Checker.Ty.ivarCons "@y" (Checker.Ty.int) (Checker.Ty.ivar0))))] .int call
       ["p", "q"] pre ["p", "q", "r"] post
+
+/-- **The contract**, with the object arguments at the first free ids after the
+    program's objects, in argument order, and any objects after them. -/
+abbrev Statement : Prop := StatementIn FirstFree
+
+/-- **The contract wherever the object arguments are**: at any fresh, distinct
+    ids. It does not hold when the contract depends on the ids themselves, which
+    `Object#inspect` writes into a String. -/
+abbrev StrongStatement : Prop := StatementIn Placement
+
+/-- The strong statement implies the statement: the first free ids are a placement. -/
+theorem statement_of_strong (h : StrongStatement) : Statement :=
+  fun p_x p_y q_x q_y P => h p_x p_y q_x q_y (Placements.place P)
+
+/-- `Statement` in the form a proof that runs the programs uses: the machine is
+    `world`, the arguments are `slot`s. -/
+theorem statement_of_world
+    (h : ∀ (p_x p_y q_x q_y : Value) (rest : List RubyCore.Object),
+      HoldsAt (world m₀ (argObjects p_x p_y q_x q_y) rest) [slot m₀ 0, slot m₀ 1] [(.inst "Point" (Checker.Ty.ivarCons "@x" (Checker.Ty.int) (Checker.Ty.ivarCons "@y" (Checker.Ty.int) (Checker.Ty.ivar0)))), (.inst "Point" (Checker.Ty.ivarCons "@x" (Checker.Ty.int) (Checker.Ty.ivarCons "@y" (Checker.Ty.int) (Checker.Ty.ivar0))))] .int call
+        ["p", "q"] pre ["p", "q", "r"] post) :
+    Statement :=
+  fun p_x p_y q_x q_y P => h p_x p_y q_x q_y P.rest
 
 /-! ## The world's facts
 
@@ -656,18 +683,15 @@ for any heap. -/
     `m₀`'s objects, then any others. -/
 abbrev W : Assn := HeapWorld m₀.heap
 
-/-- The object arguments, as the statement places them, with their fields' values. -/
-abbrev argObjects (p_x p_y q_x q_y : Value) : List RubyCore.Object :=
-  [instObj (classIdOf m₀ "Point") [("@y", p_y), ("@x", p_x)],
-   instObj (classIdOf m₀ "Point") [("@y", q_y), ("@x", q_x)]]
-
-/-- The world with the object arguments: `m₀`'s objects, then them, then any others.
-    A proof about the object arguments takes it as its invariant. -/
-abbrev ObjWorld (p_x p_y q_x q_y : Value) : Assn := HeapWorld (grownHeap m₀.heap (argObjects p_x p_y q_x q_y))
+/-- The world with the object arguments at the ids of a placement `P`: `m₀`'s
+    objects, then any others, among them each argument at its id. A proof about the
+    object arguments takes it as its invariant, for any `P`. -/
+abbrev ObjWorld {p_x p_y q_x q_y : Value} (P : Placement m₀ (argObjects p_x p_y q_x q_y)) : Assn :=
+  PlacedWorld m₀.heap (P.ids.zip (argObjects p_x p_y q_x q_y))
 
 /-- A fact of `W` holds in `ObjWorld` (`TopConst.mono`, `IntBinop.mono`, `MethodEntry.mono`). -/
-theorem objWorld_sub (p_x p_y q_x q_y : Value) : ∀ m, ObjWorld p_x p_y q_x q_y m → W m :=
-  fun _ h => HeapWorld.of_grown h
+theorem objWorld_sub {p_x p_y q_x q_y : Value} (P : Placement m₀ (argObjects p_x p_y q_x q_y)) : ∀ m, ObjWorld P m → W m :=
+  PlacedWorld.sub
 
 /-- The instance method `n` of class `k`, as the definitions left it. -/
 def instMeth (k n : String) : MethodDef :=
@@ -713,38 +737,35 @@ theorem world_dispatch :
     (∀ (m : Machine) (site : SendSite) (x y : Int) (extra : List RubyCore.Object),
       Interp.invoke { m with heap := grownHeap m₀.heap extra } (.int x) site "==" [.int y] none [] =
         .next { m with heap := grownHeap m₀.heap extra, ctl := .value (.bool (x == y)) }) ∧
-    (∀ (m : Machine) (site : SendSite) (p_x p_y q_x q_y : Value) (extra : List RubyCore.Object),
-      Interp.invoke { m with heap := grownHeap m₀.heap (argObjects p_x p_y q_x q_y ++ extra) } (slot m₀ 0) site "x" [] none [] =
-        .next (enter { m with heap := grownHeap m₀.heap (argObjects p_x p_y q_x q_y ++ extra) }
-          (methodFrame (slot m₀ 0) "x" (instMeth "Point" "x") [] []) (.var .ivar "@x"))) ∧
-    (∀ (m : Machine) (site : SendSite) (p_x p_y q_x q_y : Value) (extra : List RubyCore.Object),
-      Interp.invoke { m with heap := grownHeap m₀.heap (argObjects p_x p_y q_x q_y ++ extra) } (slot m₀ 0) site "y" [] none [] =
-        .next (enter { m with heap := grownHeap m₀.heap (argObjects p_x p_y q_x q_y ++ extra) }
-          (methodFrame (slot m₀ 0) "y" (instMeth "Point" "y") [] []) (.var .ivar "@y"))) ∧
-    (∀ (m : Machine) (site : SendSite) (p_x p_y q_x q_y : Value) (extra : List RubyCore.Object),
-      Interp.invoke { m with heap := grownHeap m₀.heap (argObjects p_x p_y q_x q_y ++ extra) } (slot m₀ 1) site "x" [] none [] =
-        .next (enter { m with heap := grownHeap m₀.heap (argObjects p_x p_y q_x q_y ++ extra) }
-          (methodFrame (slot m₀ 1) "x" (instMeth "Point" "x") [] []) (.var .ivar "@x"))) ∧
-    (∀ (m : Machine) (site : SendSite) (p_x p_y q_x q_y : Value) (extra : List RubyCore.Object),
-      Interp.invoke { m with heap := grownHeap m₀.heap (argObjects p_x p_y q_x q_y ++ extra) } (slot m₀ 1) site "y" [] none [] =
-        .next (enter { m with heap := grownHeap m₀.heap (argObjects p_x p_y q_x q_y ++ extra) }
-          (methodFrame (slot m₀ 1) "y" (instMeth "Point" "y") [] []) (.var .ivar "@y"))) := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    (∀ (m : Machine) (site : SendSite) (extra : List RubyCore.Object) (o : ObjId),
+      OfClass (grownHeap m₀.heap extra) o (classIdOf m₀ "Point") →
+      Interp.invoke { m with heap := grownHeap m₀.heap extra } (.ref o) site "x" [] none [] =
+        .next (enter { m with heap := grownHeap m₀.heap extra }
+          (methodFrame (.ref o) "x" (instMeth "Point" "x") [] []) (.var .ivar "@x"))) ∧
+    (∀ (m : Machine) (site : SendSite) (extra : List RubyCore.Object) (o : ObjId),
+      OfClass (grownHeap m₀.heap extra) o (classIdOf m₀ "Point") →
+      Interp.invoke { m with heap := grownHeap m₀.heap extra } (.ref o) site "y" [] none [] =
+        .next (enter { m with heap := grownHeap m₀.heap extra }
+          (methodFrame (.ref o) "y" (instMeth "Point" "y") [] []) (.var .ivar "@y"))) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · kernel_rfl
   · intro _; kernel_rfl
   · intro m site; cases site <;> intros <;> kernel_rfl
   · intro m site; cases site <;> intros <;> kernel_rfl
   · intro m site; cases site <;> intros <;> kernel_rfl
   · intro m site; cases site <;> intros <;> kernel_rfl
-  · intro m site; cases site <;> intros <;> kernel_rfl
-  · intro m site; cases site <;> intros <;> kernel_rfl
-  · intro m site; cases site <;> intros <;> kernel_rfl
-  · intro m site; cases site <;> intros <;> kernel_rfl
+  · ref_dispatch
+  · ref_dispatch
 
 /-- No enumerator runs in `m₀`, nor in any machine of the world. -/
 theorem rootClean_world (args rest : List RubyCore.Object) :
     Checker.Soundness.RootClean (world m₀ args rest) :=
   RootClean.world (Checker.Soundness.rootCleanB_sound world_dispatch.1) args rest
+
+/-- Nor in any machine a placement gives. -/
+theorem rootClean_grow (extra : List RubyCore.Object) :
+    Checker.Soundness.RootClean (grow m₀ extra) :=
+  RootClean.grow (Checker.Soundness.rootCleanB_sound world_dispatch.1) extra
 
 /-- The constant `Plane` names the method's owner. -/
 theorem owner_const : TopConst W "Plane" ownerV := TopConst.of_grownHeap world_dispatch.2.1
@@ -764,56 +785,50 @@ theorem int_mul : IntBinop W "*" (fun x y => .int (x * y)) := IntBinop.of_grownH
 theorem int_eq : IntBinop W "==" eqV :=
   (IntBinop.of_grownHeap world_dispatch.2.2.2.2.2.1).congr fun x y => by rw [eqV, int_beq]
 
-/-- `x`, a field read, on any object argument that has it: the receiver is
-    one of them, and the answer is its field (`fieldAt`). The ghost is the caller's
-    locals, which the call keeps. -/
-theorem reader_x (p_x p_y q_x q_y : Value) :
-    Spec (ObjWorld p_x p_y q_x q_y) "x" (List (String × Value))
-      (fun L s args m => s ∈ [slot m₀ 0, slot m₀ 1] ∧ args = [] ∧ LocalsAt L m)
-      (fun L s _ w m => w = fieldAt [(slot m₀ 0, p_x), (slot m₀ 1, q_x)] s ∧ LocalsAt L m) :=
-  fields_reader_spec [(slot m₀ 0, p_x), (slot m₀ 1, q_x)] (by simp) fun r v h => by
+/-- `x`, a field read, on any object argument that has it. The ghost is the
+    caller's locals, which the call keeps, and the answer: the receiver's field,
+    whichever argument it is. -/
+theorem reader_x {p_x p_y q_x q_y : Value} (P : Placement m₀ (argObjects p_x p_y q_x q_y)) :
+    Spec (ObjWorld P) "x" (List (String × Value) × Value)
+      (fun g s args m => (s, g.2) ∈ [(P.arg 0, p_x), (P.arg 1, q_x)] ∧ args = [] ∧ LocalsAt g.1 m)
+      (fun g _ _ w m => w = g.2 ∧ LocalsAt g.1 m) :=
+  entries_reader_spec _ fun r v h => by
     simp only [List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at h
-    rcases h with ⟨rfl, hv⟩ | ⟨rfl, hv⟩
-    · subst v
-      exact field_reader_spec (HeapWorld.frameFree _)
-        (MethodEntry.of_objects (instMeth "Point" "x") fun m site args extra hlen => by
-          match args, hlen with | [], _ => exact world_dispatch.2.2.2.2.2.2.1 m site p_x p_y q_x q_y extra)
-        (fun m hw => by rw [slot, ivarOf_grown hw (by simp)]; rfl)
-    · subst v
-      exact field_reader_spec (HeapWorld.frameFree _)
-        (MethodEntry.of_objects (instMeth "Point" "x") fun m site args extra hlen => by
-          match args, hlen with | [], _ => exact world_dispatch.2.2.2.2.2.2.2.2.1 m site p_x p_y q_x q_y extra)
-        (fun m hw => by rw [slot, ivarOf_grown hw (by simp)]; rfl)
+    rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    · exact field_reader_spec (PlacedWorld.frameFree _ _)
+        (MethodEntry.of_class (instMeth "Point" "x") world_dispatch.2.2.2.2.2.2.1
+          fun m hw => P.ofClass_arg hw (i := 0) (by simp) rfl rfl rfl)
+        (fun m hw => (P.ivarOf_arg hw (i := 0) (by simp) _).trans rfl)
+    · exact field_reader_spec (PlacedWorld.frameFree _ _)
+        (MethodEntry.of_class (instMeth "Point" "x") world_dispatch.2.2.2.2.2.2.1
+          fun m hw => P.ofClass_arg hw (i := 1) (by simp) rfl rfl rfl)
+        (fun m hw => (P.ivarOf_arg hw (i := 1) (by simp) _).trans rfl)
 
-/-- `y`, a field read, on any object argument that has it: the receiver is
-    one of them, and the answer is its field (`fieldAt`). The ghost is the caller's
-    locals, which the call keeps. -/
-theorem reader_y (p_x p_y q_x q_y : Value) :
-    Spec (ObjWorld p_x p_y q_x q_y) "y" (List (String × Value))
-      (fun L s args m => s ∈ [slot m₀ 0, slot m₀ 1] ∧ args = [] ∧ LocalsAt L m)
-      (fun L s _ w m => w = fieldAt [(slot m₀ 0, p_y), (slot m₀ 1, q_y)] s ∧ LocalsAt L m) :=
-  fields_reader_spec [(slot m₀ 0, p_y), (slot m₀ 1, q_y)] (by simp) fun r v h => by
+/-- `y`, a field read, on any object argument that has it. The ghost is the
+    caller's locals, which the call keeps, and the answer: the receiver's field,
+    whichever argument it is. -/
+theorem reader_y {p_x p_y q_x q_y : Value} (P : Placement m₀ (argObjects p_x p_y q_x q_y)) :
+    Spec (ObjWorld P) "y" (List (String × Value) × Value)
+      (fun g s args m => (s, g.2) ∈ [(P.arg 0, p_y), (P.arg 1, q_y)] ∧ args = [] ∧ LocalsAt g.1 m)
+      (fun g _ _ w m => w = g.2 ∧ LocalsAt g.1 m) :=
+  entries_reader_spec _ fun r v h => by
     simp only [List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at h
-    rcases h with ⟨rfl, hv⟩ | ⟨rfl, hv⟩
-    · subst v
-      exact field_reader_spec (HeapWorld.frameFree _)
-        (MethodEntry.of_objects (instMeth "Point" "y") fun m site args extra hlen => by
-          match args, hlen with | [], _ => exact world_dispatch.2.2.2.2.2.2.2.1 m site p_x p_y q_x q_y extra)
-        (fun m hw => by rw [slot, ivarOf_grown hw (by simp)]; rfl)
-    · subst v
-      exact field_reader_spec (HeapWorld.frameFree _)
-        (MethodEntry.of_objects (instMeth "Point" "y") fun m site args extra hlen => by
-          match args, hlen with | [], _ => exact world_dispatch.2.2.2.2.2.2.2.2.2 m site p_x p_y q_x q_y extra)
-        (fun m hw => by rw [slot, ivarOf_grown hw (by simp)]; rfl)
+    rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    · exact field_reader_spec (PlacedWorld.frameFree _ _)
+        (MethodEntry.of_class (instMeth "Point" "y") world_dispatch.2.2.2.2.2.2.2
+          fun m hw => P.ofClass_arg hw (i := 0) (by simp) rfl rfl rfl)
+        (fun m hw => (P.ivarOf_arg hw (i := 0) (by simp) _).trans rfl)
+    · exact field_reader_spec (PlacedWorld.frameFree _ _)
+        (MethodEntry.of_class (instMeth "Point" "y") world_dispatch.2.2.2.2.2.2.2
+          fun m hw => P.ofClass_arg hw (i := 1) (by simp) rfl rfl rfl)
+        (fun m hw => (P.ivarOf_arg hw (i := 1) (by simp) _).trans rfl)
 
 /-! ## The proof -/
-
-open Checker.Soundness (isIntV ivarOf denSpineFrom)
 
 /-! The standard proof, written by the prover (`prover/skeleton.py`). -/
 
 /-- The world of the proof, at the statement's Integers. -/
-abbrev IW (p_x p_y q_x q_y : Int) : Assn := ObjWorld (.int p_x) (.int p_y) (.int q_x) (.int q_y)
+abbrev IW (p_x p_y q_x q_y : Int) (P : Placement m₀ (argObjects (.int p_x) (.int p_y) (.int q_x) (.int q_y))) : Assn := ObjWorld P
 
 /-- What the method answers. -/
 def result (p_x p_y q_x q_y : Int) : Value := .int ((p_x * q_x) + (p_y * q_y))
@@ -821,94 +836,99 @@ def result (p_x p_y q_x q_y : Int) : Value := .int ((p_x * q_x) + (p_y * q_y))
 /-- What the precondition program establishes. -/
 def Pin (p_x p_y q_x q_y : Int) : Prop := True
 
-theorem method_body (p_x p_y q_x q_y : Int) (args : List Value) :
-    Derivable registry (IW p_x p_y q_x q_y)
+theorem method_body (p_x p_y q_x q_y : Int) (P : Placement m₀ (argObjects (.int p_x) (.int p_y) (.int q_x) (.int q_y))) (args : List Value) :
+    Derivable registry (IW p_x p_y q_x q_y P)
       (fun m => Entered ["p", "q"] args m ∧ LocalsAt (["p", "q"].zip args) m ∧
-        m.currentFrame.self = ownerV ∧ args = [slot m₀ 0, slot m₀ 1]) methBody
+        m.currentFrame.self = ownerV ∧ args = [P.arg 0, P.arg 1]) methBody
       (fun v _ => v = result p_x p_y q_x q_y) := by
-  have := IntBinop.mono (objWorld_sub (.int p_x) (.int p_y) (.int q_x) (.int q_y)) int_add
-  have := IntBinop.mono (objWorld_sub (.int p_x) (.int p_y) (.int q_x) (.int q_y)) int_mul
-  have := IntBinop.mono (objWorld_sub (.int p_x) (.int p_y) (.int q_x) (.int q_y)) int_eq
-  have := reader_x (.int p_x) (.int p_y) (.int q_x) (.int q_y)
-  have := reader_y (.int p_x) (.int p_y) (.int q_x) (.int q_y)
+  have := IntBinop.mono (objWorld_sub P) int_add
+  have := IntBinop.mono (objWorld_sub P) int_mul
+  have := IntBinop.mono (objWorld_sub P) int_eq
+  have := reader_x P
+  have := reader_y P
   derive_triple
   all_goals (simp only [result, Pin] at *; logic_vc)
 
-theorem method_spec (p_x p_y q_x q_y : Int) :
-    Spec (IW p_x p_y q_x q_y) "dot" Unit
-      (fun _ v args _ => v = ownerV ∧ args = [slot m₀ 0, slot m₀ 1])
+theorem method_spec (p_x p_y q_x q_y : Int) (P : Placement m₀ (argObjects (.int p_x) (.int p_y) (.int q_x) (.int q_y))) :
+    Spec (IW p_x p_y q_x q_y P) "dot" Unit
+      (fun _ v args _ => v = ownerV ∧ args = [P.arg 0, P.arg 1])
       (fun _ _ _ w _ => w = result p_x p_y q_x q_y) :=
-  spec_of_body_self (HeapWorld.frameFree _) (fun _ _ _ _ _ h => h) (fun _ _ _ _ _ _ h => h)
-    (by decide) (MethodEntry.mono (objWorld_sub (.int p_x) (.int p_y) (.int q_x) (.int q_y)) method_entry)
-    (fun _ _ _ h => by rw [h]; rfl) (fun _ args => (method_body p_x p_y q_x q_y args).sound)
+  spec_of_body_self (PlacedWorld.frameFree _ _) (fun _ _ _ _ _ h => h) (fun _ _ _ _ _ _ h => h)
+    (by decide) (MethodEntry.mono (objWorld_sub P) method_entry)
+    (fun _ _ _ h => by rw [h]; rfl) (fun _ args => (method_body p_x p_y q_x q_y P args).sound)
 
-theorem pre_triple (p_x p_y q_x q_y : Int) :
-    Derivable registry (IW p_x p_y q_x q_y)
-      (fun m => Entered ["p", "q"] [slot m₀ 0, slot m₀ 1] m ∧ LocalsAt (["p", "q"].zip [slot m₀ 0, slot m₀ 1]) m ∧ True) pre
+theorem pre_triple (p_x p_y q_x q_y : Int) (P : Placement m₀ (argObjects (.int p_x) (.int p_y) (.int q_x) (.int q_y))) :
+    Derivable registry (IW p_x p_y q_x q_y P)
+      (fun m => Entered ["p", "q"] [P.arg 0, P.arg 1] m ∧ LocalsAt (["p", "q"].zip [P.arg 0, P.arg 1]) m ∧ True) pre
       (fun v _ => v.truthy = true → Pin p_x p_y q_x q_y) := by
-  have := IntBinop.mono (objWorld_sub (.int p_x) (.int p_y) (.int q_x) (.int q_y)) int_add
-  have := IntBinop.mono (objWorld_sub (.int p_x) (.int p_y) (.int q_x) (.int q_y)) int_mul
-  have := IntBinop.mono (objWorld_sub (.int p_x) (.int p_y) (.int q_x) (.int q_y)) int_eq
-  have := reader_x (.int p_x) (.int p_y) (.int q_x) (.int q_y)
-  have := reader_y (.int p_x) (.int p_y) (.int q_x) (.int q_y)
+  have := IntBinop.mono (objWorld_sub P) int_add
+  have := IntBinop.mono (objWorld_sub P) int_mul
+  have := IntBinop.mono (objWorld_sub P) int_eq
+  have := reader_x P
+  have := reader_y P
   simp only [pre, preProgram, body, List.drop, Pin]
   derive_triple
   all_goals logic_vc
 
-theorem call_triple (p_x p_y q_x q_y : Int) :
-    Derivable registry (IW p_x p_y q_x q_y)
-      (fun m => TopLevel m ∧ Entered (argNames 2) [slot m₀ 0, slot m₀ 1] m ∧
-        LocalsAt ((argNames 2).zip [slot m₀ 0, slot m₀ 1]) m ∧ True)
+theorem call_triple (p_x p_y q_x q_y : Int) (P : Placement m₀ (argObjects (.int p_x) (.int p_y) (.int q_x) (.int q_y))) :
+    Derivable registry (IW p_x p_y q_x q_y P)
+      (fun m => TopLevel m ∧ Entered (argNames 2) [P.arg 0, P.arg 1] m ∧
+        LocalsAt ((argNames 2).zip [P.arg 0, P.arg 1]) m ∧ True)
       call (fun v _ => v = result p_x p_y q_x q_y) := by
-  have := TopConst.mono (objWorld_sub (.int p_x) (.int p_y) (.int q_x) (.int q_y)) owner_const
-  have := method_spec p_x p_y q_x q_y
+  have := TopConst.mono (objWorld_sub P) owner_const
+  have := method_spec p_x p_y q_x q_y P
   simp only [call, callProgram, body, List.drop, show argNames 2 = ["__contract_a0", "__contract_a1"] from rfl]
   derive_triple
   all_goals logic_vc
 
-theorem post_triple (p_x p_y q_x q_y : Int) (v : Value) :
-    Derivable registry (IW p_x p_y q_x q_y)
-      (fun m => Entered ["p", "q", "r"] ([slot m₀ 0, slot m₀ 1] ++ [v]) m ∧
-        LocalsAt (["p", "q", "r"].zip ([slot m₀ 0, slot m₀ 1] ++ [v])) m ∧ v = result p_x p_y q_x q_y)
+theorem post_triple (p_x p_y q_x q_y : Int) (P : Placement m₀ (argObjects (.int p_x) (.int p_y) (.int q_x) (.int q_y))) (v : Value) :
+    Derivable registry (IW p_x p_y q_x q_y P)
+      (fun m => Entered ["p", "q", "r"] ([P.arg 0, P.arg 1] ++ [v]) m ∧
+        LocalsAt (["p", "q", "r"].zip ([P.arg 0, P.arg 1] ++ [v])) m ∧ v = result p_x p_y q_x q_y)
       post (fun w _ => w.truthy = true) := by
-  have := IntBinop.mono (objWorld_sub (.int p_x) (.int p_y) (.int q_x) (.int q_y)) int_add
-  have := IntBinop.mono (objWorld_sub (.int p_x) (.int p_y) (.int q_x) (.int q_y)) int_mul
-  have := IntBinop.mono (objWorld_sub (.int p_x) (.int p_y) (.int q_x) (.int q_y)) int_eq
-  have := reader_x (.int p_x) (.int p_y) (.int q_x) (.int q_y)
-  have := reader_y (.int p_x) (.int p_y) (.int q_x) (.int q_y)
+  have := IntBinop.mono (objWorld_sub P) int_add
+  have := IntBinop.mono (objWorld_sub P) int_mul
+  have := IntBinop.mono (objWorld_sub P) int_eq
+  have := reader_x P
+  have := reader_y P
   simp only [post, postProgram, body, List.drop, List.cons_append, List.nil_append]
   derive_triple
   all_goals (simp only [result] at *; logic_vc)
 
-theorem proof : Statement := by
-  intro p_x p_y q_x q_y rest ht
-  have hw := HeapWorld.objects m₀ (argObjects p_x p_y q_x q_y) rest
-  have h0 : ∀ x, ivarOf (world m₀ (argObjects p_x p_y q_x q_y) rest).heap (slot m₀ 0) x =
+theorem proof : StrongStatement := by
+  intro p_x p_y q_x q_y P ht
+  have hw : ObjWorld P (idle P.machine) := PlacedWorld.of_placement P
+  have h0 : ∀ x, ivarOf P.machine.heap (P.arg 0) x =
       (([("@y", p_y), ("@x", p_x)].find? (·.1 == x)).map (·.2)).getD .nil :=
-    fun x => ivarOf_grown hw (j := 0) (by simp) x
-  have h1 : ∀ x, ivarOf (world m₀ (argObjects p_x p_y q_x q_y) rest).heap (slot m₀ 1) x =
+    P.ivarOf_arg hw (i := 0) (by simp)
+  have h1 : ∀ x, ivarOf P.machine.heap (P.arg 1) x =
       (([("@y", q_y), ("@x", q_x)].find? (·.1 == x)).map (·.2)).getD .nil :=
-    fun x => ivarOf_grown hw (j := 1) (by simp) x
+    P.ivarOf_arg hw (i := 1) (by simp)
   have ht' := ht
-  simp only [Typed, denM] at ht'
+  simp only [Placements.machine_placement, Placements.arg_placement, Typed, denM] at ht'
   simp only [denSpineFrom, h0, h1] at ht'
   simp [List.find?, denM] at ht'
   obtain ⟨p_x, rfl⟩ : ∃ i, p_x = .int i := by cases p_x <;> simp_all [isIntV]
   obtain ⟨p_y, rfl⟩ : ∃ i, p_y = .int i := by cases p_y <;> simp_all [isIntV]
   obtain ⟨q_x, rfl⟩ : ∃ i, q_x = .int i := by cases q_x <;> simp_all [isIntV]
   obtain ⟨q_y, rfl⟩ : ∃ i, q_y = .int i := by cases q_y <;> simp_all [isIntV]
-  exact holdsAt_of_triples_locals (HeapWorld.frameFree _) (rootClean_world _ _) hw
+  exact holdsAt_of_triples_locals (PlacedWorld.frameFree _ _) (rootClean_grow _) hw
     (fun _ => True) (fun _ _ _ h => h) trivial (Pin p_x p_y q_x q_y) (fun v _ => v = result p_x p_y q_x q_y)
     (fun _ _ _ _ h => h) (by decide) (by decide) (by simp only [List.length]; decide)
-    (fun _ => (pre_triple p_x p_y q_x q_y).sound)
-    (fun _ _ => (call_triple p_x p_y q_x q_y).sound)
+    (fun _ => (pre_triple p_x p_y q_x q_y P).sound)
+    (fun _ _ => (call_triple p_x p_y q_x q_y P).sound)
     (fun _ v hv => hv ▸ den_int _)
-    (fun v => (post_triple p_x p_y q_x q_y v).sound) ht
+    (fun v => (post_triple p_x p_y q_x q_y P v).sound) ht
 
 /-! ## The check -/
 
+/-- **It holds wherever its object arguments are.** -/
+theorem _root_.Books.Contracts.Proved.PlaneDot.contract_holds_everywhere : _root_.Books.Contracts.Proved.PlaneDot.StrongStatement :=
+  _root_.Books.Contracts.Proved.PlaneDot.proof
+
 /-- **`Plane.dot` meets its contract.** -/
-theorem _root_.Books.Contracts.Proved.PlaneDot.contract_holds : _root_.Books.Contracts.Proved.PlaneDot.Statement := _root_.Books.Contracts.Proved.PlaneDot.proof
+theorem _root_.Books.Contracts.Proved.PlaneDot.contract_holds : _root_.Books.Contracts.Proved.PlaneDot.Statement :=
+  _root_.Books.Contracts.Proved.PlaneDot.statement_of_strong _root_.Books.Contracts.Proved.PlaneDot.proof
 
 /-- info: 'Books.Contracts.Proved.PlaneDot.contract_holds' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in

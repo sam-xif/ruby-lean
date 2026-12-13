@@ -72,10 +72,10 @@ def preProgram : Expr :=
 
 theorem int_mul : IntBinop W "*" (fun x y => .int (x * y)) := sorry
 
-theorem reader_x (p_x p_y : Value) :
-    Spec (ObjWorld p_x p_y) "x" (List (String × Value))
-      (fun L s args m => s ∈ [slot m₀ 0] ∧ args = [] ∧ LocalsAt L m)
-      (fun L s _ w m => w = fieldAt [(slot m₀ 0, p_x)] s ∧ LocalsAt L m) :=
+theorem reader_x {{p_x p_y : Value}} (P : Placement m₀ (argObjects p_x p_y)) :
+    Spec (ObjWorld P) "x" (List (String × Value) × Value)
+      (fun g s args m => (s, g.2) ∈ [(P.arg 0, p_x)] ∧ args = [] ∧ LocalsAt g.1 m)
+      (fun g _ _ w m => w = g.2 ∧ LocalsAt g.1 m) :=
   sorry
 """
 
@@ -91,15 +91,22 @@ def test_the_standard_proof_for_an_object_argument():
     sk = skeleton.generate(h)
     assert sk.holes == []
     text = sk.text
-    assert "abbrev IW (p_x p_y n : Int) : Assn := ObjWorld (.int p_x) (.int p_y)" in text
+    # Every part is for any placement `P` of the object argument: the proof is of
+    # the strong statement.
+    placement = "(p_x p_y n : Int) (P : Placement m₀ (argObjects (.int p_x) (.int p_y)))"
+    assert f"abbrev IW {placement} : Assn := ObjWorld P" in text
+    assert f"theorem method_body {placement} (args : List Value) :" in text
     assert "def result (p_x p_y n : Int) : Value := .int (p_x * n)" in text
     assert "def Pin (p_x p_y n : Int) : Prop := True" in text
-    assert "have := IntBinop.mono (objWorld_sub (.int p_x) (.int p_y)) int_mul" in text
-    assert "have := reader_x (.int p_x) (.int p_y)" in text
-    assert "args = [slot m₀ 0, .int n]) methBody" in text
+    assert "have := IntBinop.mono (objWorld_sub P) int_mul" in text
+    assert "have := reader_x P" in text
+    assert "args = [P.arg 0, .int n]) methBody" in text
     assert 'show argNames 2 = ["__contract_a0", "__contract_a1"] from rfl' in text
+    assert "theorem proof : StrongStatement := by\n  intro p_x p_y n P ht" in text
+    assert "P.ivarOf_arg hw (i := 0) (by simp)" in text
     assert "obtain ⟨n, rfl⟩ : ∃ i, n = .int i" in text
-    assert "(fun _ _ => (call_triple p_x p_y n).sound)" in text
+    assert "(fun _ _ => (call_triple p_x p_y n P).sound)" in text
+    assert "slot m₀" not in text
     assert "sorry" not in text
 
 

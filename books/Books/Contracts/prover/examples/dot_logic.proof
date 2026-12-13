@@ -1,7 +1,7 @@
 /-! The standard proof, written by the prover (`prover/skeleton.py`). -/
 
 /-- The world of the proof, at the statement's Integers. -/
-abbrev IW (p_x p_y q_x q_y : Int) : Assn := ObjWorld (.int p_x) (.int p_y) (.int q_x) (.int q_y)
+abbrev IW (p_x p_y q_x q_y : Int) (P : Placement m₀ (argObjects (.int p_x) (.int p_y) (.int q_x) (.int q_y))) : Assn := ObjWorld P
 
 /-- What the method answers. -/
 def result (p_x p_y q_x q_y : Int) : Value := .int ((p_x * q_x) + (p_y * q_y))
@@ -9,86 +9,86 @@ def result (p_x p_y q_x q_y : Int) : Value := .int ((p_x * q_x) + (p_y * q_y))
 /-- What the precondition program establishes. -/
 def Pin (p_x p_y q_x q_y : Int) : Prop := True
 
-theorem method_body (p_x p_y q_x q_y : Int) (args : List Value) :
-    Derivable registry (IW p_x p_y q_x q_y)
+theorem method_body (p_x p_y q_x q_y : Int) (P : Placement m₀ (argObjects (.int p_x) (.int p_y) (.int q_x) (.int q_y))) (args : List Value) :
+    Derivable registry (IW p_x p_y q_x q_y P)
       (fun m => Entered ["p", "q"] args m ∧ LocalsAt (["p", "q"].zip args) m ∧
-        m.currentFrame.self = ownerV ∧ args = [slot m₀ 0, slot m₀ 1]) methBody
+        m.currentFrame.self = ownerV ∧ args = [P.arg 0, P.arg 1]) methBody
       (fun v _ => v = result p_x p_y q_x q_y) := by
-  have := IntBinop.mono (objWorld_sub (.int p_x) (.int p_y) (.int q_x) (.int q_y)) int_add
-  have := IntBinop.mono (objWorld_sub (.int p_x) (.int p_y) (.int q_x) (.int q_y)) int_mul
-  have := IntBinop.mono (objWorld_sub (.int p_x) (.int p_y) (.int q_x) (.int q_y)) int_eq
-  have := reader_x (.int p_x) (.int p_y) (.int q_x) (.int q_y)
-  have := reader_y (.int p_x) (.int p_y) (.int q_x) (.int q_y)
+  have := IntBinop.mono (objWorld_sub P) int_add
+  have := IntBinop.mono (objWorld_sub P) int_mul
+  have := IntBinop.mono (objWorld_sub P) int_eq
+  have := reader_x P
+  have := reader_y P
   derive_triple
   all_goals (simp only [result, Pin] at *; logic_vc)
 
-theorem method_spec (p_x p_y q_x q_y : Int) :
-    Spec (IW p_x p_y q_x q_y) "dot" Unit
-      (fun _ v args _ => v = ownerV ∧ args = [slot m₀ 0, slot m₀ 1])
+theorem method_spec (p_x p_y q_x q_y : Int) (P : Placement m₀ (argObjects (.int p_x) (.int p_y) (.int q_x) (.int q_y))) :
+    Spec (IW p_x p_y q_x q_y P) "dot" Unit
+      (fun _ v args _ => v = ownerV ∧ args = [P.arg 0, P.arg 1])
       (fun _ _ _ w _ => w = result p_x p_y q_x q_y) :=
-  spec_of_body_self (HeapWorld.frameFree _) (fun _ _ _ _ _ h => h) (fun _ _ _ _ _ _ h => h)
-    (by decide) (MethodEntry.mono (objWorld_sub (.int p_x) (.int p_y) (.int q_x) (.int q_y)) method_entry)
-    (fun _ _ _ h => by rw [h]; rfl) (fun _ args => (method_body p_x p_y q_x q_y args).sound)
+  spec_of_body_self (PlacedWorld.frameFree _ _) (fun _ _ _ _ _ h => h) (fun _ _ _ _ _ _ h => h)
+    (by decide) (MethodEntry.mono (objWorld_sub P) method_entry)
+    (fun _ _ _ h => by rw [h]; rfl) (fun _ args => (method_body p_x p_y q_x q_y P args).sound)
 
-theorem pre_triple (p_x p_y q_x q_y : Int) :
-    Derivable registry (IW p_x p_y q_x q_y)
-      (fun m => Entered ["p", "q"] [slot m₀ 0, slot m₀ 1] m ∧ LocalsAt (["p", "q"].zip [slot m₀ 0, slot m₀ 1]) m ∧ True) pre
+theorem pre_triple (p_x p_y q_x q_y : Int) (P : Placement m₀ (argObjects (.int p_x) (.int p_y) (.int q_x) (.int q_y))) :
+    Derivable registry (IW p_x p_y q_x q_y P)
+      (fun m => Entered ["p", "q"] [P.arg 0, P.arg 1] m ∧ LocalsAt (["p", "q"].zip [P.arg 0, P.arg 1]) m ∧ True) pre
       (fun v _ => v.truthy = true → Pin p_x p_y q_x q_y) := by
-  have := IntBinop.mono (objWorld_sub (.int p_x) (.int p_y) (.int q_x) (.int q_y)) int_add
-  have := IntBinop.mono (objWorld_sub (.int p_x) (.int p_y) (.int q_x) (.int q_y)) int_mul
-  have := IntBinop.mono (objWorld_sub (.int p_x) (.int p_y) (.int q_x) (.int q_y)) int_eq
-  have := reader_x (.int p_x) (.int p_y) (.int q_x) (.int q_y)
-  have := reader_y (.int p_x) (.int p_y) (.int q_x) (.int q_y)
+  have := IntBinop.mono (objWorld_sub P) int_add
+  have := IntBinop.mono (objWorld_sub P) int_mul
+  have := IntBinop.mono (objWorld_sub P) int_eq
+  have := reader_x P
+  have := reader_y P
   simp only [pre, preProgram, body, List.drop, Pin]
   derive_triple
   all_goals logic_vc
 
-theorem call_triple (p_x p_y q_x q_y : Int) :
-    Derivable registry (IW p_x p_y q_x q_y)
-      (fun m => TopLevel m ∧ Entered (argNames 2) [slot m₀ 0, slot m₀ 1] m ∧
-        LocalsAt ((argNames 2).zip [slot m₀ 0, slot m₀ 1]) m ∧ True)
+theorem call_triple (p_x p_y q_x q_y : Int) (P : Placement m₀ (argObjects (.int p_x) (.int p_y) (.int q_x) (.int q_y))) :
+    Derivable registry (IW p_x p_y q_x q_y P)
+      (fun m => TopLevel m ∧ Entered (argNames 2) [P.arg 0, P.arg 1] m ∧
+        LocalsAt ((argNames 2).zip [P.arg 0, P.arg 1]) m ∧ True)
       call (fun v _ => v = result p_x p_y q_x q_y) := by
-  have := TopConst.mono (objWorld_sub (.int p_x) (.int p_y) (.int q_x) (.int q_y)) owner_const
-  have := method_spec p_x p_y q_x q_y
+  have := TopConst.mono (objWorld_sub P) owner_const
+  have := method_spec p_x p_y q_x q_y P
   simp only [call, callProgram, body, List.drop, show argNames 2 = ["__contract_a0", "__contract_a1"] from rfl]
   derive_triple
   all_goals logic_vc
 
-theorem post_triple (p_x p_y q_x q_y : Int) (v : Value) :
-    Derivable registry (IW p_x p_y q_x q_y)
-      (fun m => Entered ["p", "q", "r"] ([slot m₀ 0, slot m₀ 1] ++ [v]) m ∧
-        LocalsAt (["p", "q", "r"].zip ([slot m₀ 0, slot m₀ 1] ++ [v])) m ∧ v = result p_x p_y q_x q_y)
+theorem post_triple (p_x p_y q_x q_y : Int) (P : Placement m₀ (argObjects (.int p_x) (.int p_y) (.int q_x) (.int q_y))) (v : Value) :
+    Derivable registry (IW p_x p_y q_x q_y P)
+      (fun m => Entered ["p", "q", "r"] ([P.arg 0, P.arg 1] ++ [v]) m ∧
+        LocalsAt (["p", "q", "r"].zip ([P.arg 0, P.arg 1] ++ [v])) m ∧ v = result p_x p_y q_x q_y)
       post (fun w _ => w.truthy = true) := by
-  have := IntBinop.mono (objWorld_sub (.int p_x) (.int p_y) (.int q_x) (.int q_y)) int_add
-  have := IntBinop.mono (objWorld_sub (.int p_x) (.int p_y) (.int q_x) (.int q_y)) int_mul
-  have := IntBinop.mono (objWorld_sub (.int p_x) (.int p_y) (.int q_x) (.int q_y)) int_eq
-  have := reader_x (.int p_x) (.int p_y) (.int q_x) (.int q_y)
-  have := reader_y (.int p_x) (.int p_y) (.int q_x) (.int q_y)
+  have := IntBinop.mono (objWorld_sub P) int_add
+  have := IntBinop.mono (objWorld_sub P) int_mul
+  have := IntBinop.mono (objWorld_sub P) int_eq
+  have := reader_x P
+  have := reader_y P
   simp only [post, postProgram, body, List.drop, List.cons_append, List.nil_append]
   derive_triple
   all_goals (simp only [result] at *; logic_vc)
 
-theorem proof : Statement := by
-  intro p_x p_y q_x q_y rest ht
-  have hw := HeapWorld.objects m₀ (argObjects p_x p_y q_x q_y) rest
-  have h0 : ∀ x, ivarOf (world m₀ (argObjects p_x p_y q_x q_y) rest).heap (slot m₀ 0) x =
+theorem proof : StrongStatement := by
+  intro p_x p_y q_x q_y P ht
+  have hw : ObjWorld P (idle P.machine) := PlacedWorld.of_placement P
+  have h0 : ∀ x, ivarOf P.machine.heap (P.arg 0) x =
       (([("@y", p_y), ("@x", p_x)].find? (·.1 == x)).map (·.2)).getD .nil :=
-    fun x => ivarOf_grown hw (j := 0) (by simp) x
-  have h1 : ∀ x, ivarOf (world m₀ (argObjects p_x p_y q_x q_y) rest).heap (slot m₀ 1) x =
+    P.ivarOf_arg hw (i := 0) (by simp)
+  have h1 : ∀ x, ivarOf P.machine.heap (P.arg 1) x =
       (([("@y", q_y), ("@x", q_x)].find? (·.1 == x)).map (·.2)).getD .nil :=
-    fun x => ivarOf_grown hw (j := 1) (by simp) x
+    P.ivarOf_arg hw (i := 1) (by simp)
   have ht' := ht
-  simp only [Typed, denM] at ht'
+  simp only [Placements.machine_placement, Placements.arg_placement, Typed, denM] at ht'
   simp only [denSpineFrom, h0, h1] at ht'
   simp [List.find?, denM] at ht'
   obtain ⟨p_x, rfl⟩ : ∃ i, p_x = .int i := by cases p_x <;> simp_all [isIntV]
   obtain ⟨p_y, rfl⟩ : ∃ i, p_y = .int i := by cases p_y <;> simp_all [isIntV]
   obtain ⟨q_x, rfl⟩ : ∃ i, q_x = .int i := by cases q_x <;> simp_all [isIntV]
   obtain ⟨q_y, rfl⟩ : ∃ i, q_y = .int i := by cases q_y <;> simp_all [isIntV]
-  exact holdsAt_of_triples_locals (HeapWorld.frameFree _) (rootClean_world _ _) hw
+  exact holdsAt_of_triples_locals (PlacedWorld.frameFree _ _) (rootClean_grow _) hw
     (fun _ => True) (fun _ _ _ h => h) trivial (Pin p_x p_y q_x q_y) (fun v _ => v = result p_x p_y q_x q_y)
     (fun _ _ _ _ h => h) (by decide) (by decide) (by simp only [List.length]; decide)
-    (fun _ => (pre_triple p_x p_y q_x q_y).sound)
-    (fun _ _ => (call_triple p_x p_y q_x q_y).sound)
+    (fun _ => (pre_triple p_x p_y q_x q_y P).sound)
+    (fun _ _ => (call_triple p_x p_y q_x q_y P).sound)
     (fun _ v hv => hv ▸ den_int _)
-    (fun v => (post_triple p_x p_y q_x q_y v).sound) ht
+    (fun v => (post_triple p_x p_y q_x q_y P v).sound) ht

@@ -23,7 +23,7 @@ objects (`rest`), and for all arguments of the `sig`'s types, `HoldsAt`. The pro
 -/
 namespace Books.Contracts.Proved.ListsAdd
 open RubyCore RubyCore.Interp Books Books.Contracts Books.Contracts.Denotation
-open Checker.Soundness (denM arrElems?)
+open Checker.Soundness (denM arrElems? isIntV ivarOf denSpineFrom)
 open Books.Contracts.MachineTerm (classPayload)
 open Books.ProgramLogic
 
@@ -472,14 +472,41 @@ def post : Expr := body 3 postProgram
 /-- The call. -/
 def call : Expr := body 2 callProgram
 
-/-- **The contract.** For every array and integer argument, and any objects after them:
-    if the arguments have the `sig`'s types and the precondition accepts, the call
-    returns a value of the return type, and the postcondition, run in the machine the
-    call left, accepts. -/
-def Statement : Prop :=
-  ∀ (arr : Array Value) (x : Value) (rest : List RubyCore.Object),
-    HoldsAt (world m₀ [arrayObj arr] rest) [slot m₀ 0, x] [(.arrayOf .int), .int] (.arrayOf .int) call
+/-- The object arguments, in argument order, as the statement places them. -/
+abbrev argObjects (arr : Array Value) : List RubyCore.Object :=
+  [arrayObj arr]
+
+/-- **The contract, wherever a family `F` of placements puts the object arguments**
+    (`Books/Contracts/Placement.lean`). For every array and integer argument, and
+    every placement `P` of the family: if the arguments have the `sig`'s types and
+    the precondition accepts, the call returns a value of the return type, and the
+    postcondition, run in the machine the call left, accepts. -/
+def StatementIn (F : Machine → List RubyCore.Object → Type) [Placements F] : Prop :=
+  ∀ (arr : Array Value) (x : Value) (P : F m₀ (argObjects arr)),
+    HoldsAt (Placements.machine P) [Placements.arg P 0, x] [(.arrayOf .int), .int] (.arrayOf .int) call
       ["arr", "x"] pre ["a", "x", "r"] post
+
+/-- **The contract**, with the object arguments at the first free ids after the
+    program's objects, in argument order, and any objects after them. -/
+abbrev Statement : Prop := StatementIn FirstFree
+
+/-- **The contract wherever the object arguments are**: at any fresh, distinct
+    ids. It does not hold when the contract depends on the ids themselves, which
+    `Object#inspect` writes into a String. -/
+abbrev StrongStatement : Prop := StatementIn Placement
+
+/-- The strong statement implies the statement: the first free ids are a placement. -/
+theorem statement_of_strong (h : StrongStatement) : Statement :=
+  fun arr x P => h arr x (Placements.place P)
+
+/-- `Statement` in the form a proof that runs the programs uses: the machine is
+    `world`, the arguments are `slot`s. -/
+theorem statement_of_world
+    (h : ∀ (arr : Array Value) (x : Value) (rest : List RubyCore.Object),
+      HoldsAt (world m₀ (argObjects arr) rest) [slot m₀ 0, x] [(.arrayOf .int), .int] (.arrayOf .int) call
+        ["arr", "x"] pre ["a", "x", "r"] post) :
+    Statement :=
+  fun arr x P => h arr x P.rest
 
 /-! ## The world's facts
 
@@ -544,6 +571,11 @@ theorem world_dispatch :
 theorem rootClean_world (args rest : List RubyCore.Object) :
     Checker.Soundness.RootClean (world m₀ args rest) :=
   RootClean.world (Checker.Soundness.rootCleanB_sound world_dispatch.1) args rest
+
+/-- Nor in any machine a placement gives. -/
+theorem rootClean_grow (extra : List RubyCore.Object) :
+    Checker.Soundness.RootClean (grow m₀ extra) :=
+  RootClean.grow (Checker.Soundness.rootCleanB_sound world_dispatch.1) extra
 
 /-- The constant `Lists` names the method's owner. -/
 theorem owner_const : TopConst W "Lists" ownerV := TopConst.of_grownHeap world_dispatch.2.1
@@ -667,7 +699,7 @@ theorem post_derivable (x r : Value) :
     rw [getLocal_of_frames hf' hs', getLocal_setLocal_ne _ _ (by decide),
       getLocal_of_frames hf hs, hx]
 
-theorem proof : Statement := by
+theorem proof : Statement := statement_of_world <| by
   intro xs x rest
   refine holdsAt_of_triples (HeapWorld.frameFree _) (rootClean_world [arrayObj xs] rest)
     (HeapWorld.world _ _ _) (ArrAt xs) (fun _ _ _ h => h) (ArrAtIn.world _ xs rest) True

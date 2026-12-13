@@ -71,7 +71,7 @@ theorem post_derivable (a b c : Int) (v : Value) :
   simp [triple_simp, hready, hx, hlo, hhi, hr]
   omega
 
-theorem proof : Statement := by
+theorem proof : Statement := statement_of_world <| by
   intro x lo hi rest ht
   obtain ⟨hx, hlo, hhi, -⟩ := id ht
   obtain ⟨a, rfl⟩ : ∃ a, x = .int a := by cases x <;> simp_all [denM, isIntV]

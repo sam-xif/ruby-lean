@@ -181,11 +181,30 @@ def test_typed_header():
     # `rest` names the objects after the arguments, so the argument is renamed.
     assert hd.params == ["arr", "rest_arg"]
     assert "import Books.Contracts.Denotation" in hd.text
+    # One statement, for any family of placements of the object arguments, and the
+    # two families: the first free ids, and every placement.
     assert (
-        "∀ (arr : Array Value) (rest_arg : Value) (rest : List RubyCore.Object),\n"
-        "    HoldsAt (world m₀ [arrayObj arr] rest) [slot m₀ 0, rest_arg] [(.arrayOf .int), .int] "
+        "abbrev argObjects (arr : Array Value) : List RubyCore.Object :=\n  [arrayObj arr]"
+        in hd.text
+    )
+    assert (
+        "def StatementIn (F : Machine → List RubyCore.Object → Type) [Placements F] : Prop :=\n"
+        "  ∀ (arr : Array Value) (rest_arg : Value) (P : F m₀ (argObjects arr)),\n"
+        "    HoldsAt (Placements.machine P) [Placements.arg P 0, rest_arg] [(.arrayOf .int), .int] "
         "(.arrayOf .int) call\n"
         '      ["arr", "rest"] pre ["a", "x", "r"] post'
+    ) in hd.text
+    assert "abbrev Statement : Prop := StatementIn FirstFree" in hd.text
+    assert "abbrev StrongStatement : Prop := StatementIn Placement" in hd.text
+    assert "  fun arr rest_arg P => h arr rest_arg (Placements.place P)" in hd.text
+    # The concrete statement, as a proof by running states it.
+    assert (
+        "    (h : ∀ (arr : Array Value) (rest_arg : Value) (rest : List RubyCore.Object),\n"
+        "      HoldsAt (world m₀ (argObjects arr) rest) [slot m₀ 0, rest_arg] [(.arrayOf .int), .int] "
+        "(.arrayOf .int) call\n"
+        '        ["arr", "rest"] pre ["a", "x", "r"] post) :\n'
+        "    Statement :=\n"
+        "  fun arr rest_arg P => h arr rest_arg P.rest"
     ) in hd.text
     assert "def post : Expr := body 3 postProgram" in hd.text
     assert "def call : Expr := body 2 callProgram" in hd.text
@@ -196,7 +215,7 @@ def test_typed_header():
     assert "def m₀ : Machine :=\n  { (start defs) with\n    ctl := RubyCore.Ctl.value" in hd.text
     assert "theorem m₀_finished : m₀ = finished 100000 defs := by kernel_rfl" in hd.text
     # The world's facts follow the statement.
-    assert hd.text.endswith("post\n\nWORLD SECTION\n")
+    assert hd.text.endswith("P.rest\n\nWORLD SECTION\n")
     # The program logic is imported and opened, to prove the statement with.
     assert "import Books.ProgramLogic.ContractProofs" in hd.text
     assert "open Books.ProgramLogic\n" in lean.preamble(hd)
@@ -256,9 +275,10 @@ def test_typed_header_with_an_object_argument():
     hd = header(object_contract(), "RubyCore.Expr.nil", typed=True)
     assert hd.params == ["p_x", "p_y", "n"]
     placed = 'instObj (classIdOf m₀ "Point") [("@y", p_y), ("@x", p_x)]'
+    assert f"abbrev argObjects (p_x p_y : Value) : List RubyCore.Object :=\n  [{placed}]" in hd.text
     assert (
-        "∀ (p_x p_y n : Value) (rest : List RubyCore.Object),\n"
-        f"    HoldsAt (world m₀ [{placed}] rest) [slot m₀ 0, n] "
+        "  ∀ (p_x p_y n : Value) (P : F m₀ (argObjects p_x p_y)),\n"
+        "    HoldsAt (Placements.machine P) [Placements.arg P 0, n] "
         f'[(.inst "Point" ({SPINE})), .int] .int call'
     ) in hd.text
     # The call binds one local per parameter, not per field.

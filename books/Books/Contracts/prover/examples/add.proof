@@ -35,7 +35,7 @@ theorem q0_done (ns : List Int) (rest : List RubyCore.Object) (n : Int) :
 theorem q0_value (ns : List Int) (rest : List RubyCore.Object) (n : Int) :
     (outcome (after 4 (Q ns rest n))).1 = .bool (n == n) := by kernel_rfl
 
-theorem proof : Statement := by
+theorem proof : Statement := statement_of_world <| by
   rintro arr x rest ⟨harr, hx, -⟩ -
   obtain ⟨ns, rfl⟩ := den_int_array m₀ arr rest harr
   obtain ⟨n, rfl⟩ : ∃ n, x = .int n := by

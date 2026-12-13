@@ -166,17 +166,17 @@ def _def_term(text: str, name: str) -> str | None:
 def _readers(text: str) -> dict[tuple[str, str], str]:
     """`reader_meth`'s table, from the header: (slot, method) to the field's value."""
     out = {}
-    for m in re.finditer(r'^theorem reader_(\w+) .*?Spec \(ObjWorld [^)]*\) "([^"]+)".*?fieldAt \[(.*?)\] s',
+    for m in re.finditer(r'^theorem reader_(\w+) .*?Spec \(ObjWorld P\) "([^"]+)".*?∈ \[(.*?)\] ∧',
                          text, re.MULTILINE | re.DOTALL):  # fmt: skip
         meth = m.group(2)
-        for slot, val in re.findall(r"\(slot m₀ (\d+), (\w+)\)", m.group(3)):
+        for slot, val in re.findall(r"\(P\.arg (\d+), (\w+)\)", m.group(3)):
             out[(slot, meth)] = val
     return out
 
 
 def _facts(text: str) -> tuple[list[str], list[str]]:
     ops = re.findall(r"^theorem (int_\w+) : IntBinop W", text, re.MULTILINE)
-    readers = re.findall(r"^theorem (reader_\w+) \(", text, re.MULTILINE)
+    readers = re.findall(r"^theorem (reader_\w+) [({]", text, re.MULTILINE)
     return ops, readers
 
 
@@ -218,12 +218,17 @@ def generate(h: lean.Header) -> Skeleton | None:
 
     # The arguments, with each Integer as the statement's Value of it.
     int_args = [a if a.startswith("slot m₀ ") else f".int {a}" for a in args]
-    arglist = "[" + ", ".join(int_args) + "]"
+    arglist = "[" + ", ".join(lean.placement_args(int_args, "P.arg")) + "]"
+    # With object arguments, every theorem is for any placement `P` of them, so the
+    # proof is of the strong statement.
     if objs:
         vals = " ".join(f"(.int {v})" for v in lean.world.obj_vals(objs))
-        world_def = f"ObjWorld {vals}"
-        sub = f"(objWorld_sub {vals})"
+        pbinder = f"{binder} (P : Placement m₀ (argObjects {vals}))".lstrip()
+        papp = f"{ints} P".lstrip()
+        world_def = "ObjWorld P"
+        sub = "(objWorld_sub P)"
     else:
+        pbinder, papp = binder, ints
         world_def, sub = "W", None
 
     def mono(kind: str, fact: str) -> str:
@@ -231,7 +236,7 @@ def generate(h: lean.Header) -> Skeleton | None:
 
     ops, readers = _facts(h.text)
     facts = [f"  have := {mono('IntBinop', o)}" for o in ops]
-    facts += [f"  have := {r} {vals}" for r in readers] if objs else []
+    facts += [f"  have := {r} P" for r in readers] if objs else []
     facts_text = "\n".join(facts)
 
     # What the method answers, read off its body.
@@ -267,28 +272,30 @@ def generate(h: lean.Header) -> Skeleton | None:
     # and the precondition's fact, which the postcondition may need.
     answer = f"v = result {ints}" + pin_pre
 
+    typed_simp = (
+        "simp only [Placements.machine_placement, Placements.arg_placement, Typed, denM] at ht'"
+    )
     if objs:
-        intro_vals = " ".join(lean.world.obj_vals(objs))
-        objects_line = f"  have hw := HeapWorld.objects m₀ (argObjects {intro_vals}) rest"
+        objects_line = "  have hw : ObjWorld P (idle P.machine) := PlacedWorld.of_placement P"
         reads = []
         for o in objs:
             ivars = ", ".join(f'("{iv}", {v})' for iv, v in reversed(o.fields))
             reads.append(
-                f"  have h{o.slot} : ∀ x, ivarOf (world m₀ (argObjects {intro_vals}) rest).heap "
-                f"(slot m₀ {o.slot}) x =\n"
+                f"  have h{o.slot} : ∀ x, ivarOf P.machine.heap (P.arg {o.slot}) x =\n"
                 f"      (([{ivars}].find? (·.1 == x)).map (·.2)).getD .nil :=\n"
-                f"    fun x => ivarOf_grown hw (j := {o.slot}) (by simp) x"
+                f"    P.ivarOf_arg hw (i := {o.slot}) (by simp)"
             )
         spines = ", ".join(f"h{o.slot}" for o in objs)
         typed_lines = "\n".join(reads) + (
-            "\n  have ht' := ht\n  simp only [Typed, denM] at ht'\n"
+            f"\n  have ht' := ht\n  {typed_simp}\n"
             f"  simp only [denSpineFrom, {spines}] at ht'\n  simp [List.find?, denM] at ht'"
         )
-        root = "(rootClean_world _ _) hw"
+        frame = "PlacedWorld.frameFree _ _"
     else:
-        objects_line = "  have hw := HeapWorld.world m₀ [] rest"
-        typed_lines = "  have ht' := ht\n  simp only [Typed, denM] at ht'"
-        root = "(rootClean_world [] rest) hw"
+        objects_line = "  have hw : W (idle P.machine) := (PlacedWorld.of_placement P).1"
+        typed_lines = f"  have ht' := ht\n  {typed_simp}"
+        frame = "HeapWorld.frameFree _"
+    root = "(rootClean_grow _) hw"
     obtains = "\n".join(
         f"  obtain ⟨{p}, rfl⟩ : ∃ i, {p} = .int i := by cases {p} <;> simp_all [isIntV]"
         for p in params
@@ -297,7 +304,7 @@ def generate(h: lean.Header) -> Skeleton | None:
     text = f"""/-! The standard proof, written by the prover (`prover/skeleton.py`). -/
 
 /-- The world of the proof, at the statement's Integers. -/
-abbrev IW {binder} : Assn := {world_def}
+abbrev IW {pbinder} : Assn := {world_def}
 
 /-- What the method answers. -/
 def result {binder} : Value := {result}
@@ -305,8 +312,8 @@ def result {binder} : Value := {result}
 /-- What the precondition program establishes. -/
 def Pin {binder} : Prop := {pin}
 
-theorem method_body {binder} (args : List Value) :
-    Derivable registry (IW {ints})
+theorem method_body {pbinder} (args : List Value) :
+    Derivable registry (IW {papp})
       (fun m => Entered {ps} args m ∧ LocalsAt ({ps}.zip args) m ∧
         m.currentFrame.self = ownerV ∧ args = {arglist}{pin_pre}) methBody
       (fun v _ => v = result {ints}) := by
@@ -314,16 +321,16 @@ theorem method_body {binder} (args : List Value) :
   derive_triple
   all_goals (simp only [result, Pin] at *; logic_vc)
 
-theorem method_spec {binder} :
-    Spec (IW {ints}) "{c["method"]}" Unit
+theorem method_spec {pbinder} :
+    Spec (IW {papp}) "{c["method"]}" Unit
       (fun _ v args _ => v = ownerV ∧ args = {arglist}{pin_pre})
       (fun _ _ _ w _ => w = result {ints}) :=
-  spec_of_body_self (HeapWorld.frameFree _) (fun _ _ _ _ _ h => h) (fun _ _ _ _ _ _ h => h)
+  spec_of_body_self ({frame}) (fun _ _ _ _ _ h => h) (fun _ _ _ _ _ _ h => h)
     (by decide) ({"MethodEntry.mono " + sub + " method_entry" if sub else "method_entry"})
-    (fun _ _ _ h => by rw [{"h.1" if with_pin else "h"}]; rfl) (fun _ args => (method_body {ints} args).sound)
+    (fun _ _ _ h => by rw [{"h.1" if with_pin else "h"}]; rfl) (fun _ args => (method_body {papp} args).sound)
 
-theorem pre_triple {binder} :
-    Derivable registry (IW {ints})
+theorem pre_triple {pbinder} :
+    Derivable registry (IW {papp})
       (fun m => Entered {pre_ps} {arglist} m ∧ LocalsAt ({pre_ps}.zip {arglist}) m ∧ True) pre
       (fun v _ => v.truthy = true → Pin {ints}) := by
 {facts_text}
@@ -331,19 +338,19 @@ theorem pre_triple {binder} :
   derive_triple
   all_goals logic_vc
 
-theorem call_triple {binder}{hpin} :
-    Derivable registry (IW {ints})
+theorem call_triple {pbinder}{hpin} :
+    Derivable registry (IW {papp})
       (fun m => TopLevel m ∧ Entered (argNames {n}) {arglist} m ∧
         LocalsAt ((argNames {n}).zip {arglist}) m ∧ True)
       call (fun v _ => {answer}) := by
   have := {mono("TopConst", "owner_const")}
-  have := method_spec {ints}
+  have := method_spec {papp}
   simp only [call, callProgram, body, List.drop, show argNames {n} = {arg_names} from rfl]
   derive_triple
   all_goals logic_vc
 
-theorem post_triple {binder} (v : Value) :
-    Derivable registry (IW {ints})
+theorem post_triple {pbinder} (v : Value) :
+    Derivable registry (IW {papp})
       (fun m => Entered {post_ps} ({arglist} ++ [v]) m ∧
         LocalsAt ({post_ps}.zip ({arglist} ++ [v])) m ∧ {answer})
       post (fun w _ => w.truthy = true) := by
@@ -352,17 +359,17 @@ theorem post_triple {binder} (v : Value) :
   derive_triple
   all_goals (simp only [result{", Pin" if with_pin else ""}] at *; logic_vc)
 
-theorem proof : Statement := by
-  intro {" ".join(params)} rest ht
+theorem proof : StrongStatement := by
+  intro {" ".join([*params, "P", "ht"])}
 {objects_line}
 {typed_lines}
 {obtains}
-  exact holdsAt_of_triples_locals (HeapWorld.frameFree _) {root}
+  exact holdsAt_of_triples_locals ({frame}) {root}
     (fun _ => True) (fun _ _ _ h => h) trivial (Pin {ints}) (fun v _ => {answer})
     (fun _ _ _ _ h => h) (by decide) (by decide) (by simp only [List.length]; decide)
-    (fun _ => (pre_triple {ints}).sound)
-    (fun _ {"hpin" if with_pin else "_"} => (call_triple {ints}{" hpin" if with_pin else ""}).sound)
+    (fun _ => (pre_triple {papp}).sound)
+    (fun _ {"hpin" if with_pin else "_"} => (call_triple {papp}{" hpin" if with_pin else ""}).sound)
     (fun _ v hv => {"hv.1" if with_pin else "hv"} ▸ den_int _)
-    (fun v => (post_triple {ints} v).sound) ht
+    (fun v => (post_triple {papp} v).sound) ht
 """
     return Skeleton(text, holes)

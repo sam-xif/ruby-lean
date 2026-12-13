@@ -25,7 +25,7 @@ theorem p0_value (ns : List Int) (rest : List RubyCore.Object) :
       .bool (((ns.map Value.int).toArray.size : Int) == ((ns.map Value.int).toArray.size : Int)) := by
   kernel_rfl
 
-theorem proof : Statement := by
+theorem proof : Statement := statement_of_world <| by
   rintro arr rest ⟨harr, -⟩ -
   obtain ⟨ns, rfl⟩ := den_int_array m₀ arr rest harr
   refine ⟨_, _, returns_of_outcome (c0 ns rest) (c0_done ns rest), ?_, ?_⟩
