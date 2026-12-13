@@ -11,6 +11,9 @@ world `True` and breaks the world "the local `x` is 0". What does hold:
 
 * **Narrowing** (`triple_world_narrow`): a stronger world `W' ⊆ W`, if the triple
   also carries `W'` from start to end.
+* **Enlarging** (`triple_world_union_excluded`): any `X` can be added to the
+  world if the precondition excludes it. The opposite trade to narrowing: the
+  world grows, and runs may start in less of it.
 * **Framing** (`triple_world_frame`): if `e` only *extends* the machine it starts
   from, by any relation `Ext`, then any assertion `F` that extensions keep
   (`Stable Ext F`) can be added to the world. This is how a judgment proved in a
@@ -54,6 +57,16 @@ theorem triple_world_narrow {W W' P : Assn} {e : Expr} {Q : Post} (hsub : ∀ m,
   intro m hc hw hp
   obtain ⟨v, m', hf, hc', hs, -, hw', hq⟩ := h m hc (hsub _ hw) ⟨hw, hp⟩
   exact ⟨v, m', hf, hc', hs, hw', hq⟩
+
+/-- **Enlarging the world** by any `X` that the precondition excludes: a start in
+    the larger world and outside `X` is in `W`, and the end, in `W`, is in the
+    larger world. -/
+theorem triple_world_union_excluded {W P X : Assn} {e : Expr} {Q : Post}
+    (h : Triple W P e Q) :
+    Triple (fun m => W m ∨ X m) (fun m => P m ∧ ¬ X m) e Q := by
+  intro m hc hw ⟨hp, hx⟩
+  obtain ⟨v, m', hf, hc', hs, hw', hq⟩ := h m hc (hw.resolve_right hx) hp
+  exact ⟨v, m', hf, hc', hs, Or.inl hw', hq⟩
 
 /-- An assertion that every extension of the machine keeps. -/
 def Stable (Ext : Machine → Machine → Prop) (F : Assn) : Prop :=

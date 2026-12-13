@@ -223,6 +223,7 @@ a weaker world, nor to a stronger one for free.
 | Theorem | What it says |
 |---|---|
 | `triple_world_narrow` | A stronger world `W' ⊆ W`, if the triple also carries `W'` from start to end |
+| `triple_world_union_excluded` | A larger world `W ∪ X`, if the precondition excludes `X` |
 | `triple_world_frame` | If `e` ends at an extension of its start machine, for a relation `Ext`, any assertion that extensions keep (`Stable Ext F`) can be added to the world |
 | `triple_world_union` | The worlds a triple holds in are closed under union |
 | `weakestWorld_triple`, `weakestWorld_greatest` | So each `P`, `e`, `Q` has a largest world under inclusion, `weakestWorld`, the union of them all. It holds every machine outside `P` (`weakestWorld_of_not_pre`) |
