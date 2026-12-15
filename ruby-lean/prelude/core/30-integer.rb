@@ -126,12 +126,41 @@ class Integer
     self
   end
 
-  def step(limit, by)
+  # CRuby's `num_step` (numeric.c:2998) takes `to = nil, by = 1` as optional
+  # positional arguments, and also accepts `to:`/`by:` keywords through
+  # `num_step_extract_args` (numeric.c:2831). Both missing and `by: nil` mean
+  # a step of 1; only an explicit positional nil step is a TypeError. A nil
+  # limit is endless. Integer-only; Float/Rational limits and steps use CRuby's
+  # float counting loop, which is outside the model and gates.
+  def step(*args, **kw)
     return __unsupported__("Enumerator: Integer#step without a block") unless block_given?
-    return __unsupported__("Integer#step with a zero step (ArgumentError)") if by == 0
+    if args.length > 2
+      raise ArgumentError, "wrong number of arguments (given " + args.length.to_s + ", expected 0..2)"
+    end
+
+    limit = args.length >= 1 ? args[0] : nil
+    by = args.length >= 2 ? args[1] : nil
+    has_by = args.length >= 2
+    kw.keys.each do |k|
+      if k == :to
+        raise ArgumentError, "to is given twice" if args.length >= 1
+        limit = kw[k]
+      elsif k == :by
+        raise ArgumentError, "step is given twice" if has_by
+        by = kw[k]
+      else
+        return __unsupported__("Integer#step keyword " + k.to_s)
+      end
+    end
+    raise TypeError, "step must be numeric" if has_by && by.nil?
+    by = 1 if by.nil?
+    raise ArgumentError, "step can't be 0" if by == 0
+    return __unsupported__("Integer#step with a non-Integer limit") unless limit.nil? || limit.is_a?(Integer)
+    return __unsupported__("Integer#step with a non-Integer step") unless by.is_a?(Integer)
+
     i = self
-    if by > 0
-      while i <= limit
+    if limit.nil? || by > 0
+      while limit.nil? || i <= limit
         yield(i)
         i = i + by
       end

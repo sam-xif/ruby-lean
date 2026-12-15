@@ -1,0 +1,10 @@
+{
+  "status": "fixed",
+  "filed_by": "daily edge-discrepancy hunt",
+  "arm": "hand",
+  "case_id": "integer-step-optional-and-keyword-arguments",
+  "observed_then": "disagree",
+  "diff_then": "stdout: '' vs '1\\n2\\n3\\n' | exception: (none) vs (ArgumentError: wrong number of arguments (given 1, expected 2))",
+  "note": "Integer#step in the prelude required two positional arguments. CRuby 4.0.5 (numeric.c:2998, num_step_extract_args at numeric.c:2831) accepts step(to = nil, by = 1) and the keyword forms to:/by:, defaults and by: nil to step 1, treats a nil limit as endless, and rejects a zero step, an explicit nil positional step, duplicate to/by, and too many positional arguments as the C implementation does. The model now agrees on all of those integer forms; Float/Rational limits and steps gate because their float counting loop is unmodeled.",
+  "fixed_in": "Integer#step optional and keyword arguments"
+}
