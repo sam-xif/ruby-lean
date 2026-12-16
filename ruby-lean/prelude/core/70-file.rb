@@ -42,17 +42,68 @@ class File
     ""
   end
 
-  def self.dirname(path)
+  # CRuby's `rb_file_dirname_n` (file.c:5023): skip the leading root, strip a
+  # trailing run of separators, and report the last separator before the final
+  # component (ignoring runs of separators). Scanning backward from the last
+  # byte instead kept the trailing run, so `"/a/b/"` answered `"/a/b"` and
+  # `"a//b"` answered `"a/"`. The optional level counts components back from
+  # the end; a level past the root stops at the root, and a negative level is
+  # an ArgumentError.
+  def self.dirname(path, level = 1)
     s = path.to_s
-    i = s.length - 1
-    while i >= 0
-      if s[i] == "/"
-        return "/" if i.zero?
-        return s[0, i]
+    n = level.is_a?(Float) ? level.to_i : level
+    raise ArgumentError, "negative level: " + n.to_s if n < 0
+
+    len = s.length
+    root = 0
+    root += 1 while root < len && s[root] == "/"
+    # A leading run of two or more separators keeps only its last one.
+    name_start = root > 1 ? root - 1 : 0
+
+    if n > ((len - root + 1) / 2)
+      pos = root
+    elsif n.zero?
+      pos = len
+    elsif n == 1
+      pos = nil
+      i = root
+      while i < len
+        if s[i] == "/"
+          sep = i
+          i += 1
+          i += 1 while i < len && s[i] == "/"
+          break if i >= len
+
+          pos = sep
+        else
+          i += 1
+        end
       end
-      i -= 1
+      pos = root if pos.nil?
+    else
+      seps = Array.new(n, root)
+      slot = 0
+      i = root
+      while i < len
+        if s[i] == "/"
+          sep = i
+          i += 1
+          i += 1 while i < len && s[i] == "/"
+          break if i >= len
+
+          seps[slot] = sep
+          slot += 1
+          slot = 0 if slot == n
+        else
+          i += 1
+        end
+      end
+      pos = seps[slot]
     end
-    "."
+
+    return "." if pos == name_start
+
+    s[name_start, pos - name_start]
   end
 
   def self.join(*parts)
