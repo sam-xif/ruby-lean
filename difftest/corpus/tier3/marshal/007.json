@@ -1,0 +1,6 @@
+{
+  "tier": 3,
+  "category": "marshal",
+  "description": "Plain objects of program classes: nested class names, subclasses, mutual references and self-reference.",
+  "author": "hand-written"
+}
