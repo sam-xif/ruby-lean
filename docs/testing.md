@@ -28,8 +28,8 @@ build.
 | Target | Programs | Fails when |
 |---|---|---|
 | `make conformance` | The 1287 programs of CRuby's `bootstraptest` suite | The model and CRuby disagree on any program; or fewer programs agree, or more are unsupported, than the recorded baseline |
-| `make conformance` | 219 minimized reproducers of every disagreement found in the past (`difftest/corpus/regressions/`) | Any disagrees |
-| `make conformance` | Hand-written adversarial programs for blocks and jumps, dispatch, evaluation order, exceptions, keyword arguments, metaprogramming and namespaces (`difftest/corpus/tier3/`) | Any disagrees |
+| `make conformance` | 219 minimized reproducers of every disagreement found in the past (`difftest/corpus/regressions/`) | One marked fixed disagrees, or is declined as unsupported without being recorded as declined |
+| `make conformance` | Hand-written adversarial programs for blocks and jumps, dispatch, evaluation order, exceptions, keyword arguments, metaprogramming and namespaces (`difftest/corpus/tier3/`) | Any disagrees, or is declined as unsupported without being recorded as declined |
 | `make soundness` | The 268 typed programs of `books/Books/TypeSoundness/corpus/` | Any disagrees |
 | `make feature-loading` | `require`: scope, caching, re-entry and retry after a failed load | The model and CRuby differ |
 | `make book-checks` | Each program book's program, on a grid of inputs | CRuby, the model and the theorem do not all agree |
@@ -52,6 +52,24 @@ in the same change:
 ```sh
 make conformance
 scripts/check-conformance.sh --save .make/conformance
+```
+
+The past reproducers and the adversarial programs have no count to compare:
+each was chosen because the model runs it, so the model has to keep running it.
+`difftest/declined-baseline.json` lists, per corpus, the programs the model is
+allowed to decline. In the regressions corpus it covers
+only the cases marked `fixed`, since an `open` case reproduces a wrong answer
+that a decline does not lose. After each of the two runs, `difftest declines`
+fails the build if the model declines a program the list does not name, and
+prints the command that records it. Record a decline only when it is intended,
+and in the same change that causes it; `make check-not-weakened` then fails
+the pull request until a maintainer accepts it. When a listed program runs
+again, the same command shortens the list:
+
+```sh
+make conformance
+cd difftest && uv run difftest declines tier3 ../.make/conformance-tier3 --save
+cd difftest && uv run difftest declines regressions ../.make/conformance-regressions --save
 ```
 
 `bootstraptest` is not stored in this repository. The first run makes a sparse
