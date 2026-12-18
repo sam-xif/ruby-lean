@@ -28,6 +28,21 @@ def floatToInt (m : Machine) (y : Float) : BRes :=
   if y.isNaN || y.isInf then .unsupported "Float→Integer of Infinity/NaN"
   else .ok (.int (floatTruncBits y)) m
 
+/-- CRuby's `float_round_overflow` (numeric.c:2502): `ndigits` is large enough
+    that scaling by `10 ** ndigits` makes the value an integer, so the result is
+    the receiver unchanged. Without this guard `10 ** 310` overflows a double to
+    Infinity and `x * Infinity / Infinity` becomes NaN where CRuby answers
+    `x` — e.g. `1.0.round(310)` is `1.0`, not `NaN` [V]. -/
+def floatRoundOverflow (ndigits binexp : Int) : Bool :=
+  let floatDig := 17       -- DBL_DIG + 2
+  ndigits ≥ floatDig - (if binexp > 0 then binexp / 4 else binexp / 3 - 1)
+
+/-- CRuby's `float_round_underflow` (numeric.c:2530): `ndigits` is small enough
+    that the result rounds to zero. The floor/ceil/truncate branches consult it
+    only on the side where their own direction gives zero. -/
+def floatRoundUnderflow (ndigits binexp : Int) : Bool :=
+  ndigits < -(if binexp > 0 then binexp / 3 + 1 else binexp / 4)
+
 /-- `Float#round`/`ceil`/`floor`/`truncate` at `nd` digits, following CRuby's
     `flo_round`. The `round` case is CRuby's `round_half_up`, correction and all:
 
@@ -41,23 +56,37 @@ def floatToInt (m : Machine) (y : Float) : BRes :=
     though `2.675` is really `2.67499999999999982…` in binary, and why
     `1.005.round(2)` is `1.01`. Scaling and rounding without it gives `2.67`
     and `1.0`, which is what a plausible implementation produces and what the
-    oracle immediately catches. [V] -/
+    oracle immediately catches. [V]
+
+    Zero and the overflow/underflow short-cuts mirror `flo_round` (numeric.c:2463),
+    `rb_float_floor` (numeric.c:2004) and `rb_float_ceil` (numeric.c:2212):
+    `frexp` gives CRuby's `binexp`, and the guards keep large positive `nd`
+    from overflowing `10 ** nd` to Infinity. -/
 def roundToDigits (kind : String) (x : Float) (nd : Int) : Float :=
-  let s : Float :=
-    if nd ≥ 0 then Float.ofNat (10 ^ nd.toNat)
-    else 1.0 / Float.ofNat (10 ^ (-nd).toNat)
-  let xs := x * s
-  let f :=
-    if kind == "round" then
-      let r := xs.round
-      if s == 1.0 then r
-      else if x > 0 then (if (r + 0.5) / s ≤ x then r + 1 else r)
-      else if x < 0 then (if (r - 0.5) / s ≥ x then r - 1 else r)
-      else r
-    else if kind == "ceil" then xs.ceil
-    else if kind == "floor" then xs.floor
-    else Float.ofInt (floatTruncBits xs)      -- truncate
-  f / s
+  if x == 0.0 then
+    if nd > 0 then x else 0.0
+  else
+    let binexp := if x.isNaN || x.isInf then 0 else (Float.frExp x).2
+    if nd > 0 && floatRoundOverflow nd binexp then x
+    else if nd > 0 && floatRoundUnderflow nd binexp &&
+        (kind == "round" || kind == "truncate" ||
+         (kind == "floor" && x > 0) || (kind == "ceil" && x < 0)) then 0.0
+    else
+      let s : Float :=
+        if nd ≥ 0 then Float.ofNat (10 ^ nd.toNat)
+        else 1.0 / Float.ofNat (10 ^ (-nd).toNat)
+      let xs := x * s
+      let f :=
+        if kind == "round" then
+          let r := xs.round
+          if s == 1.0 then r
+          else if x > 0 then (if (r + 0.5) / s ≤ x then r + 1 else r)
+          else if x < 0 then (if (r - 0.5) / s ≥ x then r - 1 else r)
+          else r
+        else if kind == "ceil" then xs.ceil
+        else if kind == "floor" then xs.floor
+        else Float.ofInt (floatTruncBits xs)      -- truncate
+      f / s
 
 /-- One digit of a base-≤36 numeral. Computed rather than indexed out of a digit
     string, so nothing here can panic or block kernel reduction. -/
