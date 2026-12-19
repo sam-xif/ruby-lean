@@ -1,0 +1,10 @@
+{
+  "status": "fixed",
+  "filed_by": "daily edge-discrepancy hunt",
+  "arm": "hand",
+  "case_id": "file-extname-leading-dots",
+  "observed_then": "disagree",
+  "diff_then": "stdout: '\"..\" => \".\"' vs '\"..\" => \"\"'; '\"..a\" => \".a\"' vs '\"..a\" => \"\"'; '\"...\" => \".\"' vs '\"...\" => \"\"'",
+  "note": "File.extname in the prelude scanned backward for a dot down to index 1, not skipping the leading run of dots in the last component. CRuby 4.0.5's ruby_enc_find_extname (file.c:5112) skips all leading dots first: so \"..\" and \"...\" have no extension (\"\"), and \"..a\" has none either, where the model answered \".\" and \".a\". The model now starts its backward scan after the leading dot run, keeping the remaining behavior for normal names, trailing dots and directories.",
+  "fixed_in": "File.extname skips the leading run of dots"
+}
