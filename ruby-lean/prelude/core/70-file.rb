@@ -32,10 +32,17 @@ class File
     end
   end
 
+  # CRuby's `ruby_enc_find_extname` (file.c:5112) skips the leading run of
+  # dots in the last component before looking for the extension, so a dotfile
+  # has no extension and a name like ".." or "..a" answers "". Scanning back
+  # to index 1 instead kept the last leading dot, answering "." for ".." and
+  # ".a" for "..a".
   def self.extname(path)
     b = basename(path)
+    start = 0
+    start += 1 while start < b.length && b[start] == "."
     i = b.length - 1
-    while i > 0
+    while i >= start
       return b[i, b.length - i] if b[i] == "."
       i -= 1
     end
