@@ -1,0 +1,10 @@
+{
+  "status": "fixed",
+  "filed_by": "daily edge-discrepancy hunt",
+  "arm": "hand",
+  "case_id": "file-join-boundary",
+  "observed_then": "disagree",
+  "diff_then": "stdout: File.join(\"a/\", \"b\") => \"a/b\" vs \"a//b\"; File.join(\"a\", [\"b\", [\"c\"]], \"d\") => \"a/b/c/d\" vs \"a/[\\\"b\\\", [\\\"c\\\"]]/d\"; File.join(\"a\", 1) => TypeError: no implicit conversion of Integer into String vs \"a/1\"; a to_path object was converted with to_s instead of to_path; File.join(\"a\\0b\") => ArgumentError: string contains null byte vs the string; a self-containing Array => ArgumentError: recursive array vs no recursive-array error",
+  "note": "File.join in the prelude was `parts.map { |x| x.to_s }.join(\"/\")`, which disagreed with CRuby 4.0.5's rb_file_join (file.c:5266) on every boundary: \"a/\" plus \"b\" answered \"a//b\" where CRuby answers \"a/b\"; nested Arrays were stringified instead of spliced recursively, and a recursive Array did not raise \"recursive array\"; leaves were converted with to_s instead of file_path_convert (file.c:196), which asks to_path then to_str and raises TypeError for an Integer, nil or a to_s-only object; a String containing a NUL byte did not raise ArgumentError; and separator handling did not follow chompdirsep. The model now follows rb_file_join: recursive Array splicing with cycle detection, to_path/to_str leaf conversion with CRuby's TypeError messages, the two NUL-byte ArgumentError messages, and the trailing-separator/leading-separator rule.",
+  "fixed_in": "File.join models rb_file_join conversions, arrays and separators"
+}
