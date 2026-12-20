@@ -113,8 +113,78 @@ class File
     s[name_start, pos - name_start]
   end
 
+  # CRuby's `rb_file_join` (file.c:5266): every leaf is converted by
+  # `file_path_convert` (`to_path`, then `to_str`; never `to_s`), a nested Array
+  # splices recursively and a cycle raises "recursive array", and between
+  # components a separator is inserted only when the result has no trailing one
+  # unless the next component starts with one, which first drops the result's
+  # trailing separator run (`chompdirsep`).
   def self.join(*parts)
-    parts.map { |x| x.to_s }.join("/")
+    __file_join_list(parts, [])
+  end
+
+  def self.__file_join_list(parts, active)
+    return "" if parts.empty?
+
+    result = ""
+    first = true
+    i = 0
+    while i < parts.length
+      part = parts[i]
+      if part.is_a?(Array)
+        cycle = false
+        j = 0
+        while j < active.length
+          cycle = true if active[j].equal?(part)
+          j += 1
+        end
+        raise ArgumentError, "recursive array" if cycle
+
+        s = __file_join_list(part, active + [part])
+      elsif String === part
+        raise ArgumentError, "string contains null byte" if part.include?("\0")
+
+        s = part
+      else
+        s = __file_path_string(part)
+      end
+
+      if first
+        result = result + s
+        first = false
+      else
+        k = result.length
+        while k > 0 && result[k - 1] == "/"
+          k -= 1
+        end
+        if s.length > 0 && s[0] == "/"
+          result = result[0, k]
+        elsif k == result.length
+          result = result + "/"
+        end
+        result = result + s
+      end
+      i += 1
+    end
+    result
+  end
+
+  def self.__file_path_string(obj)
+    tmp = __conv_callable?(obj, :to_path) ? obj.to_path : obj
+    if String === tmp
+      s = tmp
+    elsif __conv_callable?(tmp, :to_str)
+      s = tmp.to_str
+      unless String === s
+        raise TypeError, "can't convert " + tmp.class.to_s + " to String (" +
+                         tmp.class.to_s + "#to_str gives " + s.class.to_s + ")"
+      end
+    else
+      raise TypeError, "no implicit conversion of " + __conv_desc(tmp) + " into String"
+    end
+    raise ArgumentError, "path name contains null byte" if s.include?("\0")
+
+    s
   end
 end
 
