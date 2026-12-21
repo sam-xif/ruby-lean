@@ -1,0 +1,10 @@
+{
+  "status": "fixed",
+  "filed_by": "daily edge-discrepancy hunt",
+  "arm": "hand",
+  "case_id": "file-path-conversion",
+  "observed_then": "disagree",
+  "diff_then": "stdout: File.basename(123) raised TypeError: no implicit conversion of Integer into String vs answered \"123\"; File.basename(nil) raised TypeError vs answered \"\"; a to_s-only object was accepted where CRuby raises TypeError; a to_str or to_path object was converted with to_s to \"#<...>\" where CRuby uses its String; File.extname(123) answered \"\" instead of raising, and a NUL byte was not rejected as \"path name contains null byte\"",
+  "note": "File.basename, File.dirname and File.extname in the prelude converted their path with path.to_s. CRuby 4.0.5 uses FilePathStringValue (include/ruby/ruby.h:105), which is rb_get_path (file.c:262, callers at file.c:4956, 5032 and 5197): to_path then to_str, never to_s, and it raises TypeError for an Integer, nil or a to_s-only object and ArgumentError for a NUL byte. The model now reuses the existing __file_path_string conversion already used by File.join, so all three methods agree on valid conversions and failures. The optional suffix and level conversions are unchanged.",
+  "fixed_in": "File path operations use rb_get_path conversions"
+}

@@ -15,7 +15,11 @@ class File
   SEPARATOR = "/"
 
   def self.basename(path, suffix = nil)
-    s = path.to_s
+    # `FilePathStringValue` (include/ruby/ruby.h:105) is `rb_get_path`
+    # (file.c:262): `to_path` then `to_str`, never `to_s`, and a NUL byte is
+    # rejected. File.basename (file.c:4956), File.dirname (file.c:5032) and
+    # File.extname (file.c:5197) all convert their path this way.
+    s = __file_path_string(path)
     parts = s.split("/")
     base = parts.empty? ? (s.empty? ? "" : "/") : parts[parts.length - 1]
     return base if suffix.nil?
@@ -57,7 +61,7 @@ class File
   # the end; a level past the root stops at the root, and a negative level is
   # an ArgumentError.
   def self.dirname(path, level = 1)
-    s = path.to_s
+    s = __file_path_string(path)
     n = level.is_a?(Float) ? level.to_i : level
     raise ArgumentError, "negative level: " + n.to_s if n < 0
 
