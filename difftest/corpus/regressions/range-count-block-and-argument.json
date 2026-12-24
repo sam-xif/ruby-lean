@@ -1,0 +1,10 @@
+{
+  "status": "fixed",
+  "filed_by": "daily edge-discrepancy hunt",
+  "arm": "hand",
+  "case_id": "range-count-block-and-argument",
+  "observed_then": "disagree",
+  "diff_then": "stdout: '(1..5).count { |x| x.even? } => 2' and '(1..5).count(3) => 1' vs 5 and ArgumentError: wrong number of arguments (given 1, expected 0)",
+  "note": "Range#count was aliased to size, so it ignored a block and rejected an argument with size's zero arity. CRuby 4.0.5's range_count (range.c:2454) forwards both the block and an argument to Enumerable#count (enum.c:298), which counts matching elements with their == dispatch; only a no-argument, no-block Integer-bounded range answers its size directly. Enumerable#count now also implements its one-argument form, matching enum_count's count_i.",
+  "fixed_in": "Range#count forwards blocks and arguments to Enumerable#count"
+}

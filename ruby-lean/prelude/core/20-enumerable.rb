@@ -141,10 +141,16 @@ module Enumerable
     n == 1
   end
 
+  # `enum_count` (enum.c:298): no argument counts every element or those the
+  # block accepts; one argument counts the elements equal (`==`) to it, and a
+  # second argument is an arity error.
   def count(*a)
-    return __unsupported__("Enumerable#count with an argument") unless a.empty?
+    raise ArgumentError, "wrong number of arguments (given " + a.length.to_s + ", expected 1)" if a.length > 1
     n = 0
-    if block_given?
+    if a.length == 1
+      target = a[0]
+      each { |x| n = n + 1 if x == target }
+    elsif block_given?
       each { |x| n = n + 1 if yield(x) }
     else
       each { |x| n = n + 1 }
