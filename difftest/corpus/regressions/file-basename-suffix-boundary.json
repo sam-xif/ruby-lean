@@ -1,0 +1,10 @@
+{
+  "status": "fixed",
+  "filed_by": "daily edge-discrepancy hunt",
+  "arm": "hand",
+  "case_id": "file-basename-suffix-boundary",
+  "observed_then": "disagree",
+  "diff_then": "stdout: File.basename(\"..\", \".*\") => \"..\" vs \".\"; File.basename(\"..a\", \".*\") => \"..a\" vs \".\"; File.basename(\"a.rb\", nil) => TypeError: no implicit conversion of nil into String vs \"a.rb\"; File.basename(\"a.rb\", \"a\\0b\") => ArgumentError: string contains null byte vs \"a.rb\"; File.basename(\"a.rb\", StrLike.new) => \"a\" vs unsupported end_with?; File.basename(123, nil) => TypeError: no implicit conversion of nil into String vs TypeError: no implicit conversion of Integer into String",
+  "note": "File.basename in the prelude took `suffix = nil` and compared/sliced it directly. CRuby 4.0.5's rb_file_s_basename (file.c:4942) converts an explicit suffix first with StringValue (to_str only, file.c:4952; explicit nil raises, and a bad suffix fails before the path), rejects a NUL byte with StringValueCStr (file.c:4971) whenever the path has a last component (not for empty or all-separator paths), and uses rmext (file.c:4826) whose \".*\" branch returns the extension-less basename from ruby_enc_find_basename, which skips leading dots: so \"..\" and \"..a\" are unchanged where the model answered \".\". The model now follows those rules, converting the suffix through StringValue before the path.",
+  "fixed_in": "File.basename follows CRuby suffix conversion and rmext"
+}
