@@ -14,26 +14,53 @@
 class File
   SEPARATOR = "/"
 
-  def self.basename(path, suffix = nil)
+  def self.basename(*args)
+    if args.length < 1 || args.length > 2
+      raise ArgumentError, "wrong number of arguments (given " + args.length.to_s + ", expected 1..2)"
+    end
+    # `rb_file_s_basename` (file.c:4942) converts an explicit suffix first
+    # with `StringValue` (`to_str` only, file.c:4952), so an explicit nil is
+    # an error rather than "absent" and a bad suffix fails before the path.
+    has_suffix = args.length == 2
+    suffix = has_suffix ? __string_value(args[1]) : nil
     # `FilePathStringValue` (include/ruby/ruby.h:105) is `rb_get_path`
     # (file.c:262): `to_path` then `to_str`, never `to_s`, and a NUL byte is
     # rejected. File.basename (file.c:4956), File.dirname (file.c:5032) and
     # File.extname (file.c:5197) all convert their path this way.
-    s = __file_path_string(path)
+    s = __file_path_string(args[0])
     parts = s.split("/")
     base = parts.empty? ? (s.empty? ? "" : "/") : parts[parts.length - 1]
-    return base if suffix.nil?
+    return base unless has_suffix
+    # `ruby_enc_find_basename` (file.c:4862) leaves n at -1 for an empty or
+    # all-separator path; only then does rb_file_s_basename skip the suffix's
+    # `StringValueCStr` NUL check and removal (file.c:4970).
+    return base if parts.empty?
+    raise ArgumentError, "string contains null byte" if suffix.include?("\0")
     return base if suffix == base
     if suffix == ".*"
-      i = base.length - 1
-      while i > 0
-        return base[0, i] if base[i] == "."
-        i -= 1
-      end
-      base
-    else
-      base.end_with?(suffix) ? base[0, base.length - suffix.length] : base
+      # `rmext` (file.c:4826) returns the basename without its extension, and
+      # `ruby_enc_find_basename` skips the leading run of dots before finding
+      # it, as `extname` does: so ".." has no extension to remove.
+      ext = extname(base)
+      return ext.empty? ? base : base[0, base.length - ext.length]
     end
+    base.end_with?(suffix) ? base[0, base.length - suffix.length] : base
+  end
+
+  # `StringValue` (include/ruby/ruby.h:105) / `rb_string_value` converts with
+  # `to_str` only and rejects a non-String answer, unlike `rb_get_path`'s
+  # `to_path` then `to_str`.
+  def self.__string_value(obj)
+    return obj if String === obj
+    unless __conv_callable?(obj, :to_str)
+      raise TypeError, "no implicit conversion of " + __conv_desc(obj) + " into String"
+    end
+    s = obj.to_str
+    unless String === s
+      raise TypeError, "can't convert " + obj.class.to_s + " to String (" +
+                       obj.class.to_s + "#to_str gives " + s.class.to_s + ")"
+    end
+    s
   end
 
   # CRuby's `ruby_enc_find_extname` (file.c:5112) skips the leading run of
