@@ -152,15 +152,60 @@ module Enumerable
     n
   end
 
+  # CRuby's `sum` switches to Kahan-Babuska balancing compensated summation
+  # (`sum_iter_Kahan_Babuska`, enum.c:4654) as soon as a Float enters a numeric
+  # sum: `[0.1, 0.2, 0.3].sum` is 0.6, not 0.6000000000000001. The accumulator
+  # stays an exact Integer or Rational until that switch.
   def sum(*a)
     return __unsupported__("Enumerable#sum arity") if a.length > 1
     acc = 0
     acc = a[0] if a.length == 1
-    if block_given?
-      each { |x| acc = acc + yield(x) }
-    else
-      each { |x| acc = acc + x }
-    end
+    float = acc.is_a?(Float)
+    f = float ? acc : 0.0
+    c = 0.0
+    each { |x|
+      x = yield(x) if block_given?
+      if float
+        x = x.to_f if x.is_a?(Integer) || x.is_a?(Rational)
+        unless x.is_a?(Float)
+          acc = f
+          float = false
+          acc = acc + x
+          next
+        end
+      elsif x.is_a?(Float) && (acc.is_a?(Integer) || acc.is_a?(Rational))
+        f = acc.to_f
+        c = 0.0
+        float = true
+      else
+        acc = acc + x
+        next
+      end
+      if f.nan?
+        next
+      elsif x.nan?
+        f = x
+        next
+      elsif x == Float::INFINITY || x == -Float::INFINITY
+        if (f == Float::INFINITY || f == -Float::INFINITY) && (x > 0) != (f > 0)
+          f = Float::NAN
+        else
+          f = x
+        end
+        next
+      elsif f == Float::INFINITY || f == -Float::INFINITY
+        next
+      end
+      t = f + x
+      if f.abs >= x.abs
+        c = c + ((f - t) + x)
+      else
+        c = c + ((x - t) + f)
+      end
+      f = t
+    }
+    return f + c if float
+
     acc
   end
 
