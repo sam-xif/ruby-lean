@@ -1,0 +1,10 @@
+{
+  "status": "fixed",
+  "filed_by": "daily edge-discrepancy hunt",
+  "arm": "hand",
+  "case_id": "range-cover-incomparable",
+  "observed_then": "disagree",
+  "diff_then": "stdout: `(Box.new..Box.new).cover?(1)` => false vs ArgumentError: comparison of Integer with Box failed; `(1..3).cover?(nil)` => false vs NoMethodError: undefined method '<' for nil; `(1..3).cover?(\"x\")` => false vs ArgumentError: comparison of String with 1 failed; `(1..3).cover?(:a)` => false vs ArgumentError; `(1..3).include?(nil)` => false vs NoMethodError",
+  "note": "CRuby 4.0.5's Range#cover? (range.c:2374) delegates to r_less (range.c:201), which calls `<=>` on `begin` first and then on the value, and treats a nil `<=>` result as INT_MAX (not comparable, so false) rather than raising. The prelude used `<`/`<=` on the argument, raising for nil and non-comparable values and for a custom endpoint whose `<=>` only accepts its own class. The model now follows r_less's operand order and nil result; a Range argument, which CRuby routes to r_cover_range_p (range.c:2333), is explicitly declined instead of being approximated.",
+  "fixed_in": "Range#cover? treats incomparable values as uncovered via `<=>`"
+}

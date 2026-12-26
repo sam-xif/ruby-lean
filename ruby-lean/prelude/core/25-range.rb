@@ -48,15 +48,24 @@ class Range
     self
   end
 
+  # CRuby's `r_cover_p` (range.c:2374) orders its endpoints through `r_less`
+  # (range.c:201), which calls `<=>` on `begin` and then on `value`, and treats
+  # a nil `<=>` result as not comparable instead of raising. `<`/`<=` here
+  # raised on nil and other non-comparable values and tested `value` first. A
+  # Range argument takes `r_cover_range_p` (range.c:2333), which is not modeled.
   def cover?(x)
     lo = self.begin
     hi = self.end
     return __unsupported__("Range#cover? over a beginless/endless range") if lo.nil? || hi.nil?
-    return false if x < lo
+    return __unsupported__("Range#cover? with a Range argument") if x.is_a?(Range)
+    c = lo <=> x
+    return false if c.nil? || c > 0
+    c = x <=> hi
+    return false if c.nil?
     if exclude_end?
-      x < hi
+      c < 0
     else
-      x <= hi
+      c <= 0
     end
   end
 
