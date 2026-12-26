@@ -85,5 +85,18 @@ class Range
     n = exclude_end? ? hi - lo : hi - lo + 1
     n < 0 ? 0 : n
   end
-  alias count size
+  # `range_count` (range.c:2454): with no argument and no block, an
+  # Integer-bounded range answers its size directly; a block or an argument
+  # falls through to Enumerable#count and iterates.
+  def count(*a)
+    if a.empty? && !block_given?
+      lo = self.begin
+      hi = self.end
+      if lo.is_a?(Integer) && hi.is_a?(Integer)
+        n = exclude_end? ? hi - lo : hi - lo + 1
+        return n < 0 ? 0 : n
+      end
+    end
+    super
+  end
 end
