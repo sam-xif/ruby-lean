@@ -5,6 +5,7 @@ python -m difftest run --tier 1 -n 100 --sut desugar --inject-bug
 python -m difftest run --tier 0 --sut desugar          # bootstraptest corpus
 python -m difftest gen3 --category eval-order -n 5
 python -m difftest replay corpus/tier3 --sut identity
+python -m difftest declines tier3 REPORT_DIR   # declines vs declined-baseline.json
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import sys
 from pathlib import Path
 
 from .control import CRubyRunner
+from .declines import DECLINE_CORPORA, check_report
 from .report import Reporter
 from .runner import run_campaign
 from .sources import (
@@ -456,6 +458,10 @@ def cmd_replay(args) -> int:
     return 1 if summary["verdicts"].get("disagree") else 0
 
 
+def cmd_declines(args) -> int:
+    return check_report(args.corpus, Path(args.report), save=args.save)
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="difftest")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -594,6 +600,15 @@ def main(argv=None) -> int:
     p_rep.add_argument("corpus")
     common(p_rep)
     p_rep.set_defaults(func=cmd_replay)
+
+    p_dec = sub.add_parser(
+        "declines",
+        help="fail if a run declines a program that declined-baseline.json does not record",
+    )
+    p_dec.add_argument("corpus", choices=DECLINE_CORPORA)
+    p_dec.add_argument("report", help="the run's report directory (holds cases.jsonl)")
+    p_dec.add_argument("--save", action="store_true", help="record this run's declines")
+    p_dec.set_defaults(func=cmd_declines)
 
     args = parser.parse_args(argv)
     _load_dotenv()

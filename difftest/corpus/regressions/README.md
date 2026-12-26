@@ -28,11 +28,16 @@ against it, so the corpus ratchets in **both** directions:
 There is no `wontfix`: a case here either reproduces a live defect or guards a dead
 one. An unknown status is a hard error, not a silent skip.
 
+A third failure is judged after the run. If the SUT *declines* a `fixed` case
+(outcome `declined`), the case has stopped guarding anything, and `make
+conformance` fails unless `../declined-baseline.json` records the decline (see
+`difftest declines`).
+
 Two outcomes are neither pass nor fail, and are reported rather than hidden:
 
-* `gated` — the SUT now *refuses* the program, so it no longer pins anything. **A
-  gate is not a fix**; leave such a case `open`. If the gate is ever closed the
-  case starts testing again on its own.
+* `gated` — the SUT now *refuses* an `open` program, so it no longer pins
+  anything. **A gate is not a fix**; leave such a case `open`. If the gate is
+  ever closed the case starts testing again on its own.
 * `unusable` — the control could not run it (parse error, timeout,
   nondeterminism).
 
