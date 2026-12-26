@@ -1,0 +1,6 @@
+{
+  "tier": 3,
+  "category": "marshal",
+  "description": "Ranges written as o records with excl, begin and end, including endless, beginless and shared Ranges.",
+  "author": "hand-written"
+}
