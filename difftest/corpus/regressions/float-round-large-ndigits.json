@@ -1,0 +1,11 @@
+{
+  "status": "fixed",
+  "fixed_in": "2026-12-18 — float_round_overflow/underflow guards in roundToDigits",
+  "filed_by": "hand, daily edge-discrepancy hunt",
+  "arm": "probe",
+  "case_id": "float-round-large-ndigits",
+  "first_reconciled": "2026-12-18, lean SUT",
+  "observed_then": "disagree",
+  "diff_then": "stdout: '1.0\\n1.0\\n1.0\\n1.0\\n-1.0\\n0.0\\n12345.6789\\n' vs 'NaN\\nNaN\\nNaN\\nNaN\\nNaN\\nNaN\\n12345.678900000003\\n'",
+  "note": "CRuby 4.0.5 numeric.c:2502 (`float_round_overflow`) returns the receiver unchanged once ndigits is large enough that scaling by 10**ndigits cannot affect the double, and numeric.c:2480 handles zero by returning the receiver for positive ndigits; rb_float_floor (numeric.c:2004), rb_float_ceil (numeric.c:2212) and flo_truncate (numeric.c:2601) follow the same guards. The model scaled unconditionally, so 10**310 overflowed to Infinity and 1.0.round(310) was NaN, 0.0.round(310) was NaN, and 12345.6789.round(30) drifted to 12345.678900000003 where CRuby 4.0.5 answers 1.0, 0.0 and 12345.6789. The guard now computes CRuby's frexp exponent and applies float_round_overflow/float_round_underflow before scaling."
+}
