@@ -1,0 +1,10 @@
+{
+  "status": "fixed",
+  "filed_by": "daily edge-discrepancy hunt",
+  "arm": "hand",
+  "case_id": "enumerable-take-drop-size",
+  "observed_then": "disagree",
+  "diff_then": "stdout: `[1,2].take(-1)` and `drop(-1)` returned `[]`/`[1,2]` instead of raising ArgumentError; `[1,2,3].take(1.9)` returned all three elements instead of `[1]`; `take(\"2\")` raised ArgumentError comparison failed instead of TypeError; `take(nil)` raised NoMethodError instead of TypeError",
+  "note": "CRuby 4.0.5 converts Enumerable#take/#drop sizes with rb_num2long (enum.c:3570, enum.c:3659; Array#take/#drop at array.c:7774, array.c:7836). A negative converted size raises ArgumentError before iterating, a finite Float truncates toward zero, an Integer outside long raises RangeError, nil raises TypeError with the lowercase 'from nil to integer' wording, and another non-Integer goes through rb_to_int (object.c:3394), consulting to_int and naming a non-Integer answer as a conversion mismatch. The prelude compared and looped on the raw argument instead, accepting negative sizes, iterating past a fractional size, failing to reject out-of-range integers, and raising comparison or NoMethodError. It now converts through __num2long and checks the sign; out-of-long-range Floats decline rather than invent C's %g formatting.",
+  "fixed_in": "Enumerable#take and #drop convert sizes via rb_num2long"
+}

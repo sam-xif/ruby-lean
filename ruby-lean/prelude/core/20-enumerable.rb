@@ -237,9 +237,14 @@ module Enumerable
     end
   end
 
+  # CRuby converts the size with `rb_num2long` before checking its sign:
+  # `enum_take` (enum.c:3570) raises `attempt to take negative size` for a
+  # negative result, and `Array#take` (array.c:7774) does the same.
   def take(n)
+    n = __num2long(n)
+    raise ArgumentError, "attempt to take negative size" if n < 0
     r = []
-    return r if n <= 0
+    return r if n == 0
     each { |x|
       r.push(x)
       break if r.length == n
@@ -257,7 +262,11 @@ module Enumerable
     r
   end
 
+  # `enum_drop` (enum.c:3659) and `Array#drop` (array.c:7836) likewise raise
+  # `attempt to drop negative size` before iterating.
   def drop(n)
+    n = __num2long(n)
+    raise ArgumentError, "attempt to drop negative size" if n < 0
     r = []
     i = 0
     each { |x|
