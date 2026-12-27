@@ -91,6 +91,45 @@ module Kernel
     arg.class.to_s
   end
 
+  # `rb_num2long` (numeric.c:3099), the conversion behind Enumerable#take/drop
+  # and Array#take/drop sizes: an Integer in `long` range passes through (a
+  # Bignum outside it raises RangeError), a finite Float truncates toward zero,
+  # and anything else goes through `rb_to_int`
+  # (object.c:3394), which calls `to_int` via `rb_check_funcall` and names a
+  # non-Integer answer as a conversion mismatch. nil has its own lowercase
+  # wording in `rb_num2long`, while true/false keep the ordinary class-name
+  # message. A Float outside `long` raises RangeError with C's `%g` rendering,
+  # which is not `Float#to_s`, so that case declines rather than approximates.
+  def __num2long(v)
+    if v.is_a?(Integer)
+      if v > 9223372036854775807 || v < -9223372036854775808
+        raise RangeError, "bignum too big to convert into 'long'"
+      end
+      return v
+    elsif v.is_a?(Float)
+      if v.nan?
+        raise RangeError, "float NaN out of range of integer"
+      elsif v == Float::INFINITY
+        raise RangeError, "float Inf out of range of integer"
+      elsif v == -Float::INFINITY
+        raise RangeError, "float -Inf out of range of integer"
+      elsif v >= 9223372036854775808.0 || v < -9223372036854775808.0
+        return __unsupported__("rb_num2long of a Float outside long range (RangeError renders %g)")
+      end
+      return v.to_i
+    elsif v.nil?
+      raise TypeError, "no implicit conversion from nil to integer"
+    end
+
+    if __conv_callable?(v, :to_int)
+      t = v.send(:to_int)
+      return __num2long(t) if t.is_a?(Integer)
+      raise TypeError, "can't convert " + v.class.to_s + " to Integer (" +
+                       v.class.to_s + "#to_int gives " + t.class.to_s + ")"
+    end
+    raise TypeError, "no implicit conversion of " + __conv_desc(v) + " into Integer"
+  end
+
   # `rb_int_parse_cstr`: strip, sign, prefix, then digits with single `_`
   # separators. `orig` is the argument the error message shows.
   def __parse_int(s, base, orig)
