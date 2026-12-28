@@ -28,6 +28,14 @@ def stripEnds (s : String) : String :=
   let cs := s.toList.dropWhile stripChar
   String.ofList (cs.reverse.dropWhile stripChar).reverse
 
+/-- CRuby's ASCII `smart_chomp` (`string.c:10025`): drop one trailing `\r\n`,
+    `\n` or `\r`. A bare `\r` is a line ending to the default `chomp` and to
+    `chomp("\n")`, which both select this path. -/
+def smartChomp (s : String) : String :=
+  if s.endsWith "\r\n" then (s.dropEnd 2).toString
+  else if s.endsWith "\n" || s.endsWith "\r" then (s.dropEnd 1).toString
+  else s
+
 /-- The value of `c` as a digit, `100` when it is not one: `a`-`z` and `A`-`Z`
     are digits 10-35, and a radix is at most 36 (or `100` is above it), so the
     sentinel never passes a `< base` test. -/
@@ -391,24 +399,26 @@ def runStrings (bid : String) (recv : Value) (args : List Value) (m : Machine) :
         .unsupported "String#strip with character selectors"
     | none => .unsupported "strip"
   | "String#chomp" =>
+    -- CRuby's `chompped_length` (`string.c:10054`): no argument and a
+    -- one-character `"\n"` suffix both take `smart_chomp`; `""` strips every
+    -- trailing `\n`/`\r\n` pair but never a bare `\r`; any other suffix is
+    -- removed once. The old arm left the `\r` in `"a\r\n".chomp("\n")` and
+    -- stripped bare `\r` under `chomp("")`, where CRuby keeps it [V].
     match strPayload? h recv, args with
-    | some s, [] =>
-      let s := if s.endsWith "\r\n" then (s.dropEnd 2).toString
-               else if s.endsWith "\n" || s.endsWith "\r" then (s.dropEnd 1).toString
-               else s
-      okStrFrom m recv s
+    | some s, [] => okStrFrom m recv (smartChomp s)
     | some s, [a] =>
       match strPayload? h a with
       | none => .unsupported "chomp with a non-String argument"
       | some suf =>
-        -- `chomp("")` strips **all** trailing newlines, not one [V]; any other
-        -- suffix is removed once if present.
-        if suf.isEmpty then
+        if suf == "\n" then okStrFrom m recv (smartChomp s)
+        else if suf.isEmpty then
           let rec strip : Nat → String → String
             | 0, t => t
             | n + 1, t =>
-              if t.endsWith "\r\n" then strip n (t.dropEnd 2).toString
-              else if t.endsWith "\n" || t.endsWith "\r" then strip n (t.dropEnd 1).toString
+              if t.endsWith "\n" then
+                let t' := (t.dropEnd 1).toString
+                let t'' := if t'.endsWith "\r" then (t'.dropEnd 1).toString else t'
+                strip n t''
               else t
           okStrFrom m recv (strip (s.length + 1) s)
         else if s.endsWith suf then okStrFrom m recv (s.dropEnd suf.length).toString
