@@ -1,0 +1,10 @@
+{
+  "status": "fixed",
+  "filed_by": "daily edge-discrepancy hunt",
+  "arm": "hand",
+  "case_id": "string-chomp-newline-boundary",
+  "observed_then": "disagree",
+  "diff_then": "stdout: \"abc\\r\\n\".chomp(\"\\n\") => \"abc\\r\" vs \"abc\"; \"abc\\r\".chomp(\"\\n\") => \"abc\\r\" vs \"abc\"; \"abc\\r\".chomp(\"\") => \"abc\" vs \"abc\\r\"; \"abc\\n\\r\".chomp(\"\") => \"abc\" vs \"abc\\n\\r\"",
+  "note": "CRuby 4.0.5's chompped_length (string.c:10054) selects smart_chomp (string.c:10025) for no argument and for a one-character \"\\n\" suffix, so both remove a trailing \"\\r\\n\", \"\\n\" or bare \"\\r\". An empty suffix loops only over trailing \"\\n\" (removing a preceding \"\\r\" with each), so a bare \"\\r\" stays. The model only had the default case right: explicit \"\\n\" removed one byte without the smart newline handling, and \"\" stripped bare \"\\r\". The chomp arm now follows those paths.",
+  "fixed_in": "`String#chomp` follows chompped_length for newline and empty suffixes"
+}
