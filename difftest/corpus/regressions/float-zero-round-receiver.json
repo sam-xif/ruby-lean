@@ -1,0 +1,10 @@
+{
+  "status": "fixed",
+  "filed_by": "daily edge-discrepancy hunt",
+  "arm": "hand",
+  "case_id": "float-zero-round-receiver",
+  "observed_then": "disagree",
+  "diff_then": "stdout: -0.0.truncate(1) => 0.0 vs -0.0; -0.0.round(400) => NaN vs -0.0; 0.0.round(400) => NaN vs 0.0",
+  "note": "CRuby 4.0.5 returns a zero receiver unchanged from Float#round, #ceil, #floor and #truncate when ndigits > 0 (numeric.c:2475, :2008, :2217), and flo_truncate routes a negative receiver through flo_ceil (numeric.c:2601), so -0.0.truncate(1) stays -0.0. The model scaled the zero by 10**ndigits, which turned it into +0.0 through the integer truncation for truncate and into NaN once 10**ndigits overflowed to Infinity. roundToDigits now returns a zero receiver unscaled, matching CRuby's zero early return.",
+  "fixed_in": "`Float#round` family returns a zero receiver unscaled"
+}

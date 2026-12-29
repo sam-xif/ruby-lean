@@ -41,8 +41,16 @@ def floatToInt (m : Machine) (y : Float) : BRes :=
     though `2.675` is really `2.67499999999999982…` in binary, and why
     `1.005.round(2)` is `1.01`. Scaling and rounding without it gives `2.67`
     and `1.0`, which is what a plausible implementation produces and what the
-    oracle immediately catches. [V] -/
+    oracle immediately catches. [V]
+
+    A zero receiver keeps its sign and is returned unscaled: CRuby's `flo_round`,
+    `rb_float_floor` and `rb_float_ceil` each return `DBL2NUM(number)` for
+    `number == 0.0` when `ndigits > 0` (`numeric.c:2475`, `:2008`, `:2217`), and
+    `flo_truncate` dispatches a negative receiver to `flo_ceil`
+    (`numeric.c:2601`), so `(-0.0).truncate(1)` is `-0.0` rather than `0.0`. -/
 def roundToDigits (kind : String) (x : Float) (nd : Int) : Float :=
+  if x == 0.0 then x
+  else
   let s : Float :=
     if nd ≥ 0 then Float.ofNat (10 ^ nd.toNat)
     else 1.0 / Float.ofNat (10 ^ (-nd).toNat)
