@@ -28,6 +28,27 @@ def floatToInt (m : Machine) (y : Float) : BRes :=
   if y.isNaN || y.isInf then .unsupported "Float→Integer of Infinity/NaN"
   else .ok (.int (floatTruncBits y)) m
 
+/-- `frexp`'s binary exponent for a finite non-zero Float: `x = m * 2^binexp`
+    with `0.5 ≤ |m| < 1`. Normal values use the biased exponent; subnormals use
+    the highest mantissa bit. -/
+def floatBinExp (x : Float) : Int :=
+  let bits := x.toBits
+  let expo := ((bits >>> 52) &&& 0x7FF).toNat
+  if expo != 0 then (expo : Int) - 1022
+  else ((bits &&& 0xFFFFFFFFFFFFF).toNat.log2 : Int) - 1073
+
+/-- CRuby's `float_round_overflow` (`numeric.c:2502`), with `DBL_DIG + 2 = 17`
+    and C's truncating integer division. -/
+def floatRoundOverflow (nd binexp : Int) : Bool :=
+  let b := if binexp > 0 then binexp.tdiv 4 else binexp.tdiv 3 - 1
+  nd ≥ 17 - b
+
+/-- CRuby's `float_round_underflow` (`numeric.c:2530`), with C's truncating
+    integer division. -/
+def floatRoundUnderflow (nd binexp : Int) : Bool :=
+  let b := if binexp > 0 then binexp.tdiv 3 + 1 else binexp.tdiv 4
+  nd < -b
+
 /-- `Float#round`/`ceil`/`floor`/`truncate` at `nd` digits, following CRuby's
     `flo_round`. The `round` case is CRuby's `round_half_up`, correction and all:
 
@@ -47,25 +68,42 @@ def floatToInt (m : Machine) (y : Float) : BRes :=
     `rb_float_floor` and `rb_float_ceil` each return `DBL2NUM(number)` for
     `number == 0.0` when `ndigits > 0` (`numeric.c:2475`, `:2008`, `:2217`), and
     `flo_truncate` dispatches a negative receiver to `flo_ceil`
-    (`numeric.c:2601`), so `(-0.0).truncate(1)` is `-0.0` rather than `0.0`. -/
+    (`numeric.c:2601`), so `(-0.0).truncate(1)` is `-0.0` rather than `0.0`.
+
+    A finite non-zero receiver is checked first against CRuby's
+    `float_round_overflow` (`numeric.c:2502`) and `float_round_underflow`
+    (`numeric.c:2530`). When scaling by `10^nd` cannot change the receiver the
+    result is the receiver untouched, not `x * 10^nd / 10^nd` (which overflows
+    to `NaN` or drifts by an ulp). When the receiver lies below the requested
+    precision the result is positive `0.0`: `rb_float_floor` returns zero only
+    for a positive receiver (`numeric.c:2016`), `rb_float_ceil` only for a
+    negative one (`:2224`), `flo_round` for either (`:2489`), and `flo_truncate`
+    dispatches by sign so either reaches its zero early return. -/
 def roundToDigits (kind : String) (x : Float) (nd : Int) : Float :=
   if x == 0.0 then x
   else
-  let s : Float :=
-    if nd ≥ 0 then Float.ofNat (10 ^ nd.toNat)
-    else 1.0 / Float.ofNat (10 ^ (-nd).toNat)
-  let xs := x * s
-  let f :=
-    if kind == "round" then
-      let r := xs.round
-      if s == 1.0 then r
-      else if x > 0 then (if (r + 0.5) / s ≤ x then r + 1 else r)
-      else if x < 0 then (if (r - 0.5) / s ≥ x then r - 1 else r)
-      else r
-    else if kind == "ceil" then xs.ceil
-    else if kind == "floor" then xs.floor
-    else Float.ofInt (floatTruncBits xs)      -- truncate
-  f / s
+    let binexp := floatBinExp x
+    if nd > 0 && floatRoundOverflow nd binexp then x
+    else if nd > 0 && floatRoundUnderflow nd binexp &&
+            (kind == "round" || kind == "truncate" ||
+             (kind == "floor" && x > 0.0) || (kind == "ceil" && x < 0.0)) then
+      0.0
+    else
+      let s : Float :=
+        if nd ≥ 0 then Float.ofNat (10 ^ nd.toNat)
+        else 1.0 / Float.ofNat (10 ^ (-nd).toNat)
+      let xs := x * s
+      let f :=
+        if kind == "round" then
+          let r := xs.round
+          if s == 1.0 then r
+          else if x > 0 then (if (r + 0.5) / s ≤ x then r + 1 else r)
+          else if x < 0 then (if (r - 0.5) / s ≥ x then r - 1 else r)
+          else r
+        else if kind == "ceil" then xs.ceil
+        else if kind == "floor" then xs.floor
+        else Float.ofInt (floatTruncBits xs)      -- truncate
+      f / s
 
 /-- One digit of a base-≤36 numeral. Computed rather than indexed out of a digit
     string, so nothing here can panic or block kernel reduction. -/
