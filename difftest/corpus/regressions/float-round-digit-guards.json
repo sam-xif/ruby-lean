@@ -1,0 +1,10 @@
+{
+  "status": "fixed",
+  "filed_by": "daily edge-discrepancy hunt",
+  "arm": "hand",
+  "case_id": "float-round-digit-guards",
+  "observed_then": "disagree",
+  "diff_then": "stdout: 1.5.round(30) => 1.5000000000000002 vs 1.5; 123.456.floor(30) => 123.45600000000002 vs 123.456; 1.5.ceil(400) => NaN vs 1.5; 1.5.truncate(400) => NaN vs 1.5; 1e308.round(14) => Infinity vs 1e308; 1e-20.floor(309) => NaN vs 1e-20; (-1e-20).ceil(10) => -0.0 vs 0.0; (-1e-20).round(10) => -0.0 vs 0.0; 2.2250738585072014e-308.floor(400) => NaN vs 2.2250738585072014e-308",
+  "note": "CRuby 4.0.5's flo_round, rb_float_floor and rb_float_ceil apply float_round_overflow (numeric.c:2502) and float_round_underflow (numeric.c:2530) when ndigits > 0: overflow returns the receiver untouched, because scaling cannot change a finite double that already has every decimal digit, and underflow returns positive 0.0 on the sign paths that reach the early zero return (numeric.c:2016, :2224, :2489). The model scaled and divided unconditionally, turning 1.5.round(30) into 1.5000000000000002, huge digit counts into NaN (or Infinity when 1e308 times the scale overflowed before dividing), and negative tiny ceil/round into -0.0. floatBinExp recovers frexp's binary exponent from the IEEE bits and roundToDigits now applies both guards before scaling.",
+  "fixed_in": "`Float#round` family follows CRuby's digit overflow and underflow guards"
+}
