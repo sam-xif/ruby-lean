@@ -28,14 +28,18 @@ module Enumerable
     r = []
     each { |x|
       v = yield(x)
-      if v.is_a?(Array)
+      # CRuby's `flat_map_i` (enum.c:678) calls `rb_check_array_type`, so an
+      # element answering `to_ary` is spliced, a non-Array answer raises
+      # `TypeError`, and only an absent/nil conversion pushes the value itself.
+      sub = __check_array_type(v)
+      if sub.nil?
+        r.push(v)
+      else
         i = 0
-        while i < v.length
-          r.push(v[i])
+        while i < sub.length
+          r.push(sub[i])
           i = i + 1
         end
-      else
-        r.push(v)
       end
     }
     r

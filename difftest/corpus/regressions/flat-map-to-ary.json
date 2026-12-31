@@ -1,0 +1,10 @@
+{
+  "status": "fixed",
+  "filed_by": "daily edge-discrepancy hunt",
+  "arm": "hand",
+  "case_id": "flat-map-to-ary",
+  "observed_then": "disagree",
+  "diff_then": "stdout: '[1, 1, 2, 2]\\n' vs '[#<Box:0x... @x=[1, 1]>, #<Box:0x... @x=[2, 2]>]\\n'; a non-Array to_ary answer did not raise TypeError",
+  "note": "CRuby 4.0.5's flat_map_i (enum.c:678) converts each block result with rb_check_array_type, so an object answering to_ary with an Array is spliced, a nil conversion keeps the object, and a non-Array answer raises TypeError: can't convert BadBox to Array (BadBox#to_ary gives Integer). The prelude asked is_a?(Array) instead and pushed every converter as a single element. It now calls __check_array_type, the prelude's existing rb_check_array_type rule.",
+  "fixed_in": "`Enumerable#flat_map` converts block results with `rb_check_array_type`"
+}
