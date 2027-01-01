@@ -1,0 +1,6 @@
+{
+  "tier": 3,
+  "category": "marshal",
+  "description": "Integers at every boundary of w_long and of the fixnum range, as i and l records, round-tripped.",
+  "author": "hand-written"
+}

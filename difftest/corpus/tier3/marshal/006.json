@@ -1,0 +1,6 @@
+{
+  "tier": 3,
+  "category": "marshal",
+  "description": "Object-table indices counted across bigfixnums, Floats, Strings and Symbols.",
+  "author": "hand-written"
+}

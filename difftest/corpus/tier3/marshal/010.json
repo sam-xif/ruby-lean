@@ -1,0 +1,6 @@
+{
+  "tier": 3,
+  "category": "marshal",
+  "description": "Every prefix of a valid stream raises ArgumentError 'marshal data too short'.",
+  "author": "hand-written"
+}

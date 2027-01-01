@@ -1,0 +1,6 @@
+{
+  "tier": 3,
+  "category": "marshal",
+  "description": "The symbol table: more than 122 distinct Symbols so links need two-byte longs, UTF-8 Symbols, and Symbols interleaved with linked objects.",
+  "author": "hand-written"
+}

@@ -1,0 +1,6 @@
+{
+  "tier": 3,
+  "category": "marshal",
+  "description": "Arrays: empty, long, deeply nested, and shared or cyclic at several depths.",
+  "author": "hand-written"
+}

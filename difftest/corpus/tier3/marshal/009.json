@@ -1,0 +1,6 @@
+{
+  "tier": 3,
+  "category": "marshal",
+  "description": "Loading hand-written byte streams: long forms, symbol and object links, an encoded Symbol, Bignums and Floats.",
+  "author": "hand-written"
+}

@@ -1,0 +1,6 @@
+{
+  "tier": 3,
+  "category": "marshal",
+  "description": "Strings: ASCII-8BIT with every byte value, long lengths, multibyte UTF-8, and object-table links for a repeated String.",
+  "author": "hand-written"
+}

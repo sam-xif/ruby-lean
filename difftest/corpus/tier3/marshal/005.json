@@ -1,0 +1,6 @@
+{
+  "tier": 3,
+  "category": "marshal",
+  "description": "Floats inside and outside CRuby's flonum range, whole numbers, negatives, and links for a repeated flonum.",
+  "author": "hand-written"
+}

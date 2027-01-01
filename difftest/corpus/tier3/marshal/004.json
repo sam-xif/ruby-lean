@@ -1,0 +1,6 @@
+{
+  "tier": 3,
+  "category": "marshal",
+  "description": "Hashes: insertion order, Symbol, Integer, String, Array and Hash keys, nesting, and a two-byte length.",
+  "author": "hand-written"
+}
