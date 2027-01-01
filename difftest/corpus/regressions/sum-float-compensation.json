@@ -1,0 +1,10 @@
+{
+  "status": "fixed",
+  "filed_by": "hand, daily edge-discrepancy hunt",
+  "arm": "probe",
+  "case_id": "sum-float-compensation",
+  "observed_then": "disagree",
+  "diff_then": "stdout: '0.6\n1.0\n2.0\nNaN\nInfinity\nNaN\nNaN\nNaN\n0.0\n6.0\n6\n0\n0.6\n0.6000000000000001\n' vs '0.6000000000000001\n0.0\n1.0\nInfinity\nInfinity\nNaN\nNaN\nNaN\n0.0\n6.0\n6\n0\n0.6000000000000001\n0.6000000000000001\n'",
+  "note": "Array#sum (and the prelude's Enumerable#sum, which takes the block form) added each element in turn instead of using CRuby's Kahan-Babuska balancing compensated summation (array.c:8258, enum.c:4654). That gave 0.6000000000000001 for [0.1, 0.2, 0.3].sum where CRuby gives 0.6, lost 1e16 and 1e100 in cancellation cases (0.0 and 1.0 against 1.0 and 2.0), and answered Infinity for [1e308, 1e308].sum where CRuby's correction term overflows to NaN. Both paths now keep an exact Integer accumulator until the first Float, then follow CRuby's loop including its NaN and Infinity branches. Exact program agrees with CRuby 4.0.5.",
+  "fixed_in": "Array#sum and Enumerable#sum use CRuby's compensated float summation"
+}

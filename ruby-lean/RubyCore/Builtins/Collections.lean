@@ -1,4 +1,5 @@
 import RubyCore.Builtins.Modules
+import RubyCore.Numeric.FloatMod
 
 /-!
 Array and Hash rules.
@@ -10,6 +11,53 @@ recognise to the next file in the chain.
 namespace RubyCore
 
 namespace Builtins
+
+/-- One step of CRuby's Kahan-Babuska balancing compensated summation, with the
+    running sum `f` and compensation `c` (`rb_ary_sum`, array.c:8258;
+    `sum_iter_Kahan_Babuska`, enum.c:4654). The non-finite branches are CRuby's:
+    a NaN operand becomes the sum once, an infinite operand replaces the sum
+    unless it cancels an opposite infinity into NaN, and a finite term never
+    disturbs an infinite sum. The caller adds `c` to `f` once at the end. -/
+def kahanStep (f c x : Float) : Float × Float :=
+  if f.isNaN then (f, c)
+  else if x.isNaN then (x, c)
+  else if x.isInf then
+    if f.isInf && ((x.toBits >>> 63) != (f.toBits >>> 63)) then (nanFloat, c)
+    else (x, c)
+  else if f.isInf then (f, c)
+  else
+    let t := f + x
+    let c' := if f.abs ≥ x.abs then c + ((f - t) + x) else c + ((x - t) + f)
+    (t, c')
+
+/-- The compensated tail of `sum`: convert the remaining Integers to Float and
+    reject anything else, as `rb_ary_sum`'s float loop does. -/
+def kahanSumRest (f c : Float) : List Value → Option (Float × Float)
+  | [] => some (f, c)
+  | x :: rest =>
+    match num? x with
+    | some (.i n) =>
+      let fc := kahanStep f c (Float.ofInt n)
+      kahanSumRest fc.1 fc.2 rest
+    | some (.f v) =>
+      let fc := kahanStep f c v
+      kahanSumRest fc.1 fc.2 rest
+    | none => none
+
+/-- `Array#sum` with no initial value: exact integer addition until a Float
+    appears, then CRuby's compensated summation (`rb_ary_sum`, array.c:8234).
+    Adding each element in turn instead answers `0.6000000000000001` for
+    `[0.1, 0.2, 0.3].sum`, where CRuby answers `0.6`. -/
+def sumArrayValues (acc : Int) : List Value → Option Num
+  | [] => some (.i acc)
+  | x :: rest =>
+    match num? x with
+    | some (.i n) => sumArrayValues (acc + n) rest
+    | some (.f _) =>
+      match kahanSumRest (Float.ofInt acc) 0.0 (x :: rest) with
+      | some (f, c) => some (.f (f + c))
+      | none => none
+    | none => none
 
 /-- Array and Hash rules. -/
 def runCollections (bid : String) (recv : Value) (args : List Value) (m : Machine) : BRes :=
@@ -260,14 +308,7 @@ def runCollections (bid : String) (recv : Value) (args : List Value) (m : Machin
   | "Array#sum" =>
     match arrPayload? h recv, args with
     | some xs, [] =>
-      let step := fun (acc : Option Num) (x : Value) =>
-        match acc, num? x with
-        | some (.i a), some (.i b) => some (Num.i (a + b))
-        | some (.i a), some (.f b) => some (Num.f (Float.ofInt a + b))
-        | some (.f a), some (.i b) => some (Num.f (a + Float.ofInt b))
-        | some (.f a), some (.f b) => some (Num.f (a + b))
-        | _, _ => none
-      match xs.foldl step (some (Num.i 0)) with
+      match sumArrayValues 0 xs.toList with
       | some n => .ok n.value m
       | none => .unsupported "sum of non-numerics"
     | _, _ => .unsupported "sum with arg"
