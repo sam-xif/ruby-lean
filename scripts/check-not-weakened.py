@@ -11,7 +11,9 @@ versions file by file and fails if any of these moved the wrong way:
   recorded results   difftest/coverage-baseline.json, desugar/coverage-baseline.json,
                      books/Books/TypeSoundness/corpus/accepted.txt, and each unit-test suite's
                      coverage-baseline.json: no number may fall, and no accepted
-                     program or measured file may disappear. A file the change
+                     program or measured file may disappear; and
+                     difftest/declined-baseline.json: no program may be added
+                     to the programs the model is allowed to decline. A file the change
                      moves is followed to its new name, as git's rename
                      detection finds it
   the checks         the targets `make check` runs; the theorems whose axioms are
@@ -267,6 +269,23 @@ def check_accepted(base: Tree, head: Tree, r: Report) -> None:
         r.ok(what)
 
 
+def check_declines(base: Tree, head: Tree, r: Report) -> None:
+    path = "difftest/declined-baseline.json"
+    old, new = load_json(base, path), load_json(head, head.follow(path))
+    if old is None:
+        return
+    what = label(head, path)
+    added = [
+        f"{corpus}: {cid}"
+        for corpus, ids in sorted((new or {}).items())
+        for cid in sorted(set(ids) - set(old.get(corpus, [])))
+    ]
+    if added:
+        r.fail(what, "now allowed to decline: " + ", ".join(added))
+    else:
+        r.ok(what)
+
+
 # ── The checks themselves ────────────────────────────────────────────────────
 
 
@@ -397,6 +416,7 @@ def main(argv: list[str]) -> int:
     check_numbers(base, head, r)
     check_coverage(base, head, r)
     check_accepted(base, head, r)
+    check_declines(base, head, r)
     check_definitions(base, head, r)
     check_counts(base, head, r)
 

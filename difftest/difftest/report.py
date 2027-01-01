@@ -61,7 +61,10 @@ class Reporter:
             lines += [
                 "## Regressions corpus — declared status vs observed verdict",
                 "",
-                f"{reg['ran']} pinned cases. Only `regressed` and `unexpectedly_fixed` fail.",
+                (
+                    f"{reg['ran']} pinned cases. `regressed` and `unexpectedly_fixed` fail"
+                    " this run; `declined` fails `difftest declines` unless it is recorded."
+                ),
                 "",
                 "| outcome | count | means |",
                 "|---|---|---|",

@@ -9,7 +9,9 @@ make conformance      # from the repository root; what `make check` runs
 
 That compares the model with CRuby over CRuby's `bootstraptest` suite, over
 every past disagreement in `corpus/regressions/`, and over the adversarial
-programs in `corpus/tier3/`, and fails on any disagreement.
+programs in `corpus/tier3/`, and fails on any disagreement. It also fails if
+the model declines, as unsupported, a tier-3 program or a regression marked
+`fixed` that `declined-baseline.json` does not record.
 [How the model is tested](../docs/testing.md) describes what is compared and how
 the recorded baseline works.
 
@@ -20,6 +22,7 @@ uv sync                                                       # Python 3.12 or n
 uv run difftest run --tier 0 --sut lean                       # bootstraptest against the model
 uv run difftest run --tier regressions --sut lean             # every past disagreement
 uv run difftest replay corpus/tier3 --sut lean                # a saved corpus
+uv run difftest declines tier3 REPORT_DIR                     # its declines against the record
 uv run difftest run --tier 1 -n 300 --sut lean --seed 1       # 300 generated programs
 uv run difftest run --tier 1 -n 300 --sut desugar --inject-bug  # self-test: must find disagreements
 uv run pytest                                                 # this package's own tests
@@ -65,4 +68,5 @@ agreement or as disagreement.
 | `ruby/` | Ruby helpers: the observation wrapper and the scripts that strip Sorbet annotations |
 | `corpus/` | The saved programs described above |
 | `coverage-baseline.json` | The recorded `bootstraptest` result that `make conformance` compares against |
+| `declined-baseline.json` | The tier-3 programs and `fixed` regressions the model is allowed to decline; `difftest declines` fails on any other decline |
 | `tests/` | This package's unit tests |

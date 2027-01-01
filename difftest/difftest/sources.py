@@ -278,16 +278,19 @@ def load_regressions_corpus(corpus: Path | None = None) -> list[TestCase]:
 
 
 # What a regressions case's actual verdict means, given the status it declares.
-# Only `regressed` and `unexpectedly_fixed` are failures — the first is a defect
+# Only `regressed` and `unexpectedly_fixed` fail this tier — the first is a defect
 # reintroduced, the second is bookkeeping that has fallen behind reality, and
-# both need a human. `still_open` is the expected state of a known defect and
+# both need a human. A `declined` case is judged by `difftest declines`
+# (`declines.py`), which `make conformance` runs on this tier's report: it fails
+# unless the decline is recorded. `still_open` is the expected state of a known defect and
 # must NOT redden the run, or the corpus could never hold one.
 REGRESSION_OUTCOMES = {
     "held": "was fixed and still agrees",
     "still_open": "known-open defect, still reproduces",
     "regressed": "was fixed and now disagrees — a real regression",
     "unexpectedly_fixed": "known-open defect now agrees — flip its sidecar to fixed",
-    "gated": "the SUT now gates this program, so it no longer pins anything",
+    "gated": "known-open defect, now declined by the SUT, so it no longer pins anything",
+    "declined": "was fixed and the SUT now declines it — fails unless declined-baseline.json records it",
     "unusable": "the control could not run it (parse error / timeout / nondeterminism)",
 }
 
@@ -297,16 +300,16 @@ REGRESSION_FAILURES = ("regressed", "unexpectedly_fixed")
 def regression_outcome(status: str, verdict_value: str) -> str:
     """Reconcile a declared status against an observed verdict.
 
-    A **gate** is deliberately not a failure and deliberately not a pass. For an
-    `open` case it means the wrong answer became a refusal, which is an
-    improvement the sidecar should record but not one this function can verify;
-    for a `fixed` case it means the guard has stopped guarding. Either way the
-    honest report is "this case no longer tests what it was filed to test".
+    A decline of an `open` case (`gated`) is neither a failure nor a pass: the
+    wrong answer became a refusal, which is an improvement the sidecar should
+    record but not one this function can verify. A decline of a `fixed` case
+    (`declined`) means the guard has stopped guarding; `difftest declines` fails
+    it unless `declined-baseline.json` records it.
     """
     if verdict_value in ("control_invalid", "harness_error"):
         return "unusable"
     if verdict_value == "sut_unsupported":
-        return "gated"
+        return "gated" if status == "open" else "declined"
     disagreed = verdict_value == "disagree"
     if status == "open":
         return "still_open" if disagreed else "unexpectedly_fixed"

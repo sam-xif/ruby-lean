@@ -65,7 +65,7 @@ def test_unknown_status_is_rejected_loudly(tmp_path):
         ("open", "agree", "unexpectedly_fixed"),
         # neither pass nor fail: the case stopped testing what it pinned
         ("open", "sut_unsupported", "gated"),
-        ("fixed", "sut_unsupported", "gated"),
+        ("fixed", "sut_unsupported", "declined"),
         ("fixed", "control_invalid", "unusable"),
         ("open", "harness_error", "unusable"),
     ],
